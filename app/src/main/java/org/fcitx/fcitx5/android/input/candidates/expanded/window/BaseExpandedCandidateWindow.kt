@@ -188,7 +188,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
             // 后续请求由候选版本、取数起点或字体代次变化触发；
             // 完全相同的请求不会重复到达（见 refreshExpanded 的去重）。
             horizontalCandidate.expandedCandidateRefresh.collect { request ->
-                if (request.offset <= 0) {
+                if (request.offset < 0) {
                     windowManager.attachWindow(KeyboardWindow)
                 } else {
                     // refresh() 会同步触碰 adapter，不能在布局里调用（d1e5bafc 的约束），

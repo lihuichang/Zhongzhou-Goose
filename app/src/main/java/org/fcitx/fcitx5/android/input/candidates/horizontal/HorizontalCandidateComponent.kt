@@ -134,7 +134,43 @@ class HorizontalCandidateComponent :
 
     private fun candidateItemHorizontalPadding(): Int = context.dp(ITEM_HORIZONTAL_PADDING_DP)
 
+    /**
+     * 一窗的容量（可见格数）。
+     *
+     * 不能用“当前显示了几个”当容量：末页只剩 1–3 个会把窗口越缩越小。
+     * 只有一行**确实放不下**时才缩到实际可见数；全部放得下时按剩余空间估“还能多放几个”，
+     * 并且不允许低于上一次下发值（旋转/分屏后由溢出路径自然收缩）。
+     */
+    private fun visibleWindowSlots(): Int {
+        val size = adapter.candidates.size
+        if (size <= 0) return appliedWindowSlots
+        val visible = firstRowVisibleSlotCount(size)
+        if (visible in 1 until size) return visible
+        val width = view.width
+        if (width <= 0) return appliedWindowSlots
+        val divider = dividerDrawable.intrinsicWidth.coerceAtLeast(1)
+        val minItem = max(layoutMinWidth, candidateItemMinWidth() + candidateItemHorizontalPadding() * 2) + divider
+        if (minItem <= 0) return appliedWindowSlots
+        val rowEnd = (0 until layoutManager.childCount)
+            .mapNotNull { layoutManager.getChildAt(it)?.right }
+            .maxOrNull() ?: 0
+        val room = (view.width - view.paddingRight - rowEnd).coerceAtLeast(0)
+        val extra = room / minItem
+        if (extra > 0) return (size + extra).coerceIn(1, 10)
+        return max(size, appliedWindowSlots).coerceIn(1, 10)
+    }
+
+    private fun pushWindowSlots() {
+        val slots = visibleWindowSlots()
+        if (slots <= 0 || slots == appliedWindowSlots) return
+        appliedWindowSlots = slots
+        service.postCandidateWindowSlots(slots)
+    }
+
     companion object {
+        /** 展开面板的关闭信号（负起点）；0 是合法的第一窗起点，不能再当关闭用。 */
+        internal const val CLOSE_EXPANDED = -1
+
         private const val ITEM_MIN_WIDTH_DP = 40
 
         /**
@@ -179,6 +215,8 @@ class HorizontalCandidateComponent :
     private var lastPagedData: PagedCandidateEvent.Data? = null
     private var lastRenderedCandidatesSnapshot: Array<CandidateWord> = emptyArray()
     private var lastRenderedActiveIndex = Int.MIN_VALUE
+    /** 最近下发的可见格数；0 表示尚未实测。 */
+    private var appliedWindowSlots = 0
 
     /**
      * 最近一次真正渲染候选时所用的字体数据版本号（见 [FontProviders.fontGeneration]）。
@@ -213,6 +251,7 @@ class HorizontalCandidateComponent :
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
         // New input session should not inherit paged-candidate flow state from previous one.
         lastPagedData = null
+        appliedWindowSlots = 0
         // 新会话（含 Rime 重启、切换输入法）的 generation 必须前进：否则即使新会话的候选
         // 内容与旧会话完全一样，(offset, generation) 也会与上次相同而被去重吞掉，展开面板
         // 会继续显示旧会话分页到的那一段候选。
@@ -244,7 +283,21 @@ class HorizontalCandidateComponent :
     val expandedCandidateRefresh = _expandedCandidateRefresh.asSharedFlow()
 
     private fun refreshExpanded(childCount: Int) {
-        val expandedOffset = (adapter.indexOffset + childCount).coerceAtLeast(0)
+        if (adapter.candidates.isEmpty()) {
+            // 负起点是“关闭展开面板”的显式信号；0 现在是合法的第一窗起点。
+            val close = ExpandedCandidateRefreshRequest(
+                CLOSE_EXPANDED, candidateGeneration.value, FontProviders.fontGeneration,
+            )
+            if (ExpandedCandidateRefreshRequest.shouldEmit(lastExpandedRefreshRequest, close) &&
+                _expandedCandidateRefresh.tryEmit(close)
+            ) {
+                lastExpandedRefreshRequest = close
+            }
+            return
+        }
+        // 展开面板只补“当前窗之后”的候选：起点 = 窗口全局起点 + 本窗实际显示个数。
+        // 不能用 childCount（会把被裁掉的子视图也算进去），也不能从窗口起点开始（会和候选栏重复一窗）。
+        val expandedOffset = (adapter.indexOffset + adapter.candidates.size).coerceAtLeast(0)
         val request = ExpandedCandidateRefreshRequest(
             expandedOffset, candidateGeneration.value, FontProviders.fontGeneration,
         )
@@ -298,6 +351,9 @@ class HorizontalCandidateComponent :
         total: Int,
         activeIndex: Int,
     ) {
+        // 前端分页后，每一窗就是“可见格数”那么多候选，由后端按全局下标切页；
+        // 栏内平移会与全局起点冲突，且窗口本来就不该再裁，所以窗口模式下直接跳过。
+        if (appliedWindowSlots > 0) return
         if (view.isComputingLayout) {
             // The posted drain can still lose a race with a newer layout pass;
             // never notify from inside layout — re-queue and return.
@@ -394,7 +450,8 @@ class HorizontalCandidateComponent :
                 }
                 inputView.bindCandidateGesture(
                     holder.ui.root,
-                    holder.candidate.text
+                    holder.candidate.text,
+                    global = true,
                 ) { holder.currentIndex(adapter.indexOffset) }
             }
 
@@ -435,6 +492,7 @@ class HorizontalCandidateComponent :
                     }
                 }
                 refreshExpanded(cnt)
+                pushWindowSlots()
                 // Must not touch the adapter synchronously here: we are inside
                 // dispatchLayout, and any notify* crashes with "Cannot call this
                 // method while RecyclerView is computing a layout or scrolling"
@@ -575,6 +633,8 @@ class HorizontalCandidateComponent :
                 if (fillStyle == AutoFillWidth) {
                     layoutMinWidth = w / maxSpanCount() - dividerDrawable.intrinsicWidth
                 }
+                appliedWindowSlots = 0
+                pushWindowSlots()
             }
         }.apply {
             id = R.id.candidate_view
@@ -597,7 +657,8 @@ class HorizontalCandidateComponent :
         val update = Runnable {
             pendingLegacyCandidateUpdate = null
             // CandidateListEvent doesn't provide cursor info; the cursor is at 0 by default.
-            updateCandidates(candidates, total, if (highlightFirstCandidate) 0 else -1)
+            updateCandidates(candidates, total, if (highlightFirstCandidate) 0 else -1,
+                candidates.firstOrNull()?.selectionTarget?.index ?: 0)
         }
         pendingLegacyCandidateUpdate = update
         // Run synchronously when already on the main thread to avoid an extra frame delay;
@@ -667,22 +728,24 @@ class HorizontalCandidateComponent :
         lastRenderedCandidatesSnapshot = candidates
         lastRenderedActiveIndex = effectiveActiveIndex
 
-        if (samePresentation && adapter.updateSelectionTargets(candidates)) {
+        val base = candidates.firstOrNull()?.selectionTarget?.index ?: 0
+        if (samePresentation && adapter.updateSelectionTargets(candidates, base)) {
             // A lazy tail may change while this visible page stays identical.
             // Advance its load version and click targets without re-binding text.
             if (candidateGeneration.onCandidates(candidates, -1)) refreshExpanded(view.childCount)
             if (pendingEnsureVisible != null) pendingEnsureVisible = Triple(candidates, -1, effectiveActiveIndex)
             return
         }
-        updateCandidates(candidates, -1, effectiveActiveIndex)
+        updateCandidates(candidates, -1, effectiveActiveIndex, base)
     }
 
     private fun updateCandidates(
         candidates: Array<CandidateWord>,
         total: Int,
         activeIndex: Int,
+        base: Int = 0,
     ) {
-        val sameWindow = adapter.indexOffset == 0 && adapter.total == total &&
+        val sameWindow = adapter.indexOffset == base && adapter.total == total &&
             adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates) && !fontDataChanged()
         lastRenderedFontGeneration = FontProviders.fontGeneration
         // 先推进 generation 再更新 adapter：adapter 的 notify 会触发一次布局，
@@ -716,8 +779,9 @@ class HorizontalCandidateComponent :
         }
         // Phase 0 perf tracing: candidate binding/notify on the UI thread.
         trace("updateCandidates") {
-            adapter.updateCandidates(candidates, total, activeIndex, 0)
+            adapter.updateCandidates(candidates, total, activeIndex, base)
         }
+        pushWindowSlots()
         pendingEnsureVisible = Triple(candidates, total, activeIndex)
         if (generationChanged && sameWindow) refreshExpanded(view.childCount)
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`

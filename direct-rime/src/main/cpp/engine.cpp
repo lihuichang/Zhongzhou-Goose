@@ -311,6 +311,7 @@ bool Snapshot::canReusePresentation(const Snapshot& previous) const {
         generation == previous.generation && optionsRevision == previous.optionsRevision &&
         tabsRevision == previous.tabsRevision &&
         ascii == previous.ascii && page == previous.page && lastPage == previous.lastPage &&
+        pageBase == previous.pageBase &&
         cursor == previous.cursor && highlighted == previous.highlighted &&
         preedit == previous.preedit && schema == previous.schema && schemaName == previous.schemaName &&
         preview == previous.preview && candidates == previous.candidates && comments == previous.comments &&
@@ -705,6 +706,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
         s.highlighted = context.menu.highlighted_candidate_index;
         s.preview = safe(context.commit_text_preview);
         s.page = context.menu.page_no; s.lastPage = context.menu.is_last_page;
+        s.pageBase = s.page * (context.menu.page_size > 0 ? context.menu.page_size : 0);
         const auto keys = safe(context.menu.select_keys);
         s.labels.reserve(context.menu.num_candidates);
         s.candidates.reserve(context.menu.num_candidates);

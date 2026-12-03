@@ -188,11 +188,20 @@ open class HorizontalCandidateViewAdapter(
 
     override fun getItemCount() = candidates.size
 
-    /** Refresh the existing window's targets without notifying or re-laying out its text. */
-    internal fun updateSelectionTargets(fullCandidates: Array<CandidateWord>): Boolean {
+    /**
+     * Refresh the existing window's targets without notifying or re-laying out its text.
+     *
+     * 两种来源：前端分页窗口（[base] 是该窗口的全局起点，传入的就是窗口整体），
+     * 以及旧路径里 adapter 只持有整页的一个滑动子窗口（[base] 缺省 0，需要二次切片）。
+     */
+    internal fun updateSelectionTargets(fullCandidates: Array<CandidateWord>, base: Int = 0): Boolean {
+        if (base == indexOffset && candidates.contentEquals(fullCandidates)) {
+            candidates = fullCandidates
+            return true
+        }
+        if (base != 0) return false
         if (indexOffset < 0 || indexOffset > fullCandidates.size - candidates.size) return false
-        val currentWindow = if (indexOffset == 0 && candidates.size == fullCandidates.size) fullCandidates
-            else fullCandidates.copyOfRange(indexOffset, indexOffset + candidates.size)
+        val currentWindow = fullCandidates.copyOfRange(indexOffset, indexOffset + candidates.size)
         if (!candidates.contentEquals(currentWindow)) return false
         candidates = currentWindow
         return true

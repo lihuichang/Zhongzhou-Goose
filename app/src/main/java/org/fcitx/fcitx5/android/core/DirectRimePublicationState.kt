@@ -44,6 +44,7 @@ internal class DirectRimePublicationState(
         forceCandidates: Boolean = false,
         statistics: InputOperationStatistics? = null,
         statisticsKey: Int? = null,
+        window: CandidateWindowController.Window? = null,
     ): List<FcitxEvent<*>> {
         val newSession = isNewSession(value.generation)
         val imeChanged = ime != inputMethodEntryCached
@@ -68,8 +69,27 @@ internal class DirectRimePublicationState(
         if (clientChanged) batch += FcitxEvent.ClientPreeditEvent(client)
         if (panelChanged) batch += FcitxEvent.InputPanelEvent(panel)
 
-        val candidates = DirectRimePresentation.candidates(value)
-        val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, candidates)
+        // A window replaces the whole page: the frontend pages by visible slots, so the
+        // published candidates and their targets must describe the window, not rime's page.
+        val candidates = window?.items ?: DirectRimePresentation.candidates(value)
+        val cursorIndex = if (window == null) value.highlighted else {
+            val global = if (value.highlighted >= 0) value.pageBase + value.highlighted else -1
+            if (global >= window.offset && global < window.offset + window.items.size)
+                global - window.offset else -1
+        }
+        val candidateEvent = if (window != null) {
+            FcitxEvent.PagedCandidateEvent(
+                FcitxEvent.PagedCandidateEvent.Data(
+                    candidates,
+                    cursorIndex,
+                    FcitxEvent.PagedCandidateEvent.LayoutHint.NotSet,
+                    window.hasPrev,
+                    window.hasNext,
+                )
+            )
+        } else {
+            DirectRimePresentation.candidateEvent(value, pagingMode, candidates)
+        }
         // The unchanged first page can still hide a changed lazy tail. Preserve invalidation for
         // handled operations and composition changes independently of visible candidate equality.
         val invalidateCandidates = newSession || value.handled || optionsChanged ||
@@ -77,9 +97,11 @@ internal class DirectRimePublicationState(
             candidateEvent != candidateEventCached
         if (invalidateCandidates) candidateVersion++
         val candidateContext = CandidateActionContext(value.generation, candidateVersion)
+        val windowBase = window?.offset ?: value.pageBase
         candidates.forEachIndexed { index, candidate ->
-            // Native snapshots always contain a local Rime page, regardless of frontend layout.
-            candidate.selectionTarget = CandidateSelectionTarget(candidateContext, index, global = false)
+            // Every displayed candidate selects by its absolute position in the list.
+            candidate.selectionTarget =
+                CandidateSelectionTarget(candidateContext, windowBase + index, global = true)
         }
         candidateEvent.candidateActionContext = candidateContext
         if (invalidateCandidates || forceCandidates) batch += candidateEvent

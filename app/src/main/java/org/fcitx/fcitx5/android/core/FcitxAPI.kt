@@ -173,6 +173,14 @@ interface FcitxAPI {
     }
 
     suspend fun setCandidatePagingMode(mode: Int)
+
+    /**
+     * 前端按可见格数分页时，由候选栏下发实测格数；`null` 关闭窗口分页（保持 rime 整页）。
+     *
+     * 后端只在收到非 null 后才接管翻页键：补偿 rime 的页、按窗口取数，发布层只看到最终窗口。
+     */
+    suspend fun setCandidateWindowSlots(slots: Int?) {}
+
     suspend fun offsetCandidatePage(delta: Int)
 
     suspend fun triggerCandidateListTabAction(id: Int)

@@ -120,7 +120,7 @@ class DirectRimePublicationContractTest {
         val target = requireNotNull(candidates.data.candidates.single().selectionTarget)
         assertEquals(backend.candidateActionContext, target.context)
         assertEquals(0, target.index)
-        assertFalse(target.global)
+        assertTrue("published candidates select by global index", target.global)
     }
 
     @Test fun staleGenerationAndExpiredGateLeavePublicationStateUntouched() = runBlocking {

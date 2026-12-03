@@ -580,6 +580,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun postFcitxJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxJob("operation", block = block)
 
+    /** 候选栏实测的可见格数；null 关闭前端分页。与按键同一条有序队列。 */
+    fun postCandidateWindowSlots(slots: Int?): Job = postFcitxJob("candidate-window") {
+        setCandidateWindowSlots(slots)
+    }
+
     /** Capture at the time of the key, before either the service or native owner queues it. */
     private fun postFcitxKeyJob(category: String, block: suspend FcitxAPI.() -> Unit): Job =
         postFcitxKeyJobWithTicket(category) { block() }

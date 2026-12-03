@@ -103,7 +103,8 @@ class CandidateSelectionQueueTest {
             assertTrue("The old tab must not be rebound to the new same-label target", CandidateSelectionNativeShadow.tabSelections.isEmpty())
 
             withTimeout(5_000) { service.postCandidateSelection(displayedTarget()).awaitServiceCompletion() }
-            assertEquals(listOf(1 to 0), CandidateSelectionNativeShadow.selections)
+            // Displayed candidates now carry global targets: taps use select_candidate (11).
+            assertEquals(listOf(11 to 0), CandidateSelectionNativeShadow.selections)
             assertEquals("新候选", CandidateSelectionNativeShadow.committed)
 
             val currentTab = requireNotNull(backend.inputPanelCached.tabs.single().tabTarget)
@@ -205,7 +206,8 @@ internal class CandidateSelectionNativeShadow : NativeTestDelegate {
             1, 11 -> {
                 operations += "select"
                 selections += action to index
-                committed = if (action == 1) word else "扩展$index"
+                // The fixture has a single-page list, so global index 0 is the displayed word.
+                committed = if (action == 1 || index == 0) word else "扩展$index"
             }
             4 -> tabSelections += index
             7 -> clearedTabs++

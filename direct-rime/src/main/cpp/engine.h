@@ -19,7 +19,9 @@ struct Snapshot {
     int64_t inputStatistics = -1;
     bool handled = true, ascii = false, lastPage = true;
     Gate gate = NoSession;
-    int cursor = 0, page = 0, highlighted = -1;
+    // pageBase is menu.page_no * menu.page_size: the global index of this page's first
+    // candidate, so the frontend can select by position in the whole list across pages.
+    int cursor = 0, page = 0, pageBase = 0, highlighted = -1;
     std::string commit, preedit, schema, schemaName, preview;
     std::vector<std::string> candidates, comments, tabs, labels;
     bool canReusePresentation(const Snapshot& previous) const;

@@ -25,10 +25,11 @@ class DirectRimePublicationStateTest {
         revision: Long = 1,
         handled: Boolean = false,
         commit: String = "",
+        pageBase: Int = 0,
     ) = Snapshot(
         generation, revision, 2, handled, 0, commit, "ni", "fixture", false,
         0, true, 2, arrayOf("你"), arrayOf("注"), arrayOf("同标签"),
-        "Fixture", 0, "你", arrayOf("1"), tabsRevision = 8,
+        "Fixture", 0, "你", arrayOf("1"), tabsRevision = 8, pageBase = pageBase,
     )
 
     private fun panel(value: Snapshot, hint: String = "", hintId: Long = 0) =
@@ -43,6 +44,7 @@ class DirectRimePublicationStateTest {
         pagingMode: Int = 1,
         presentation: FcitxEvent.InputPanelEvent.Data = panel(value),
         ime: InputMethodEntry = entry,
+        window: CandidateWindowController.Window? = null,
     ) = state.buildBatch(
         value,
         previous,
@@ -52,6 +54,7 @@ class DirectRimePublicationStateTest {
         pagingMode,
         optionsChanged,
         forceCandidates,
+        window = window,
     )
 
     private fun List<FcitxEvent<*>>.paged() = filterIsInstance<FcitxEvent.PagedCandidateEvent>().single()
@@ -89,7 +92,7 @@ class DirectRimePublicationStateTest {
         assertEquals(CandidateActionContext(7, state.candidateVersion), candidates.candidateActionContext)
         assertEquals(candidates.candidateActionContext, target.context)
         assertEquals(0, target.index)
-        assertFalse(target.global)
+        assertTrue("published candidates select by global index", target.global)
         assertEquals(CandidateTabActionTarget(CandidateTabActionContext(7, 8), 0),
             panel.tabs.single().tabTarget)
         assertSame(client, state.clientPreeditCached)
@@ -174,7 +177,7 @@ class DirectRimePublicationStateTest {
         assertEquals(firstVersion + 2, state.candidateVersion)
         assertNotEquals(optionTarget?.context, listed.data.candidates.single().selectionTarget?.context)
         assertEquals(CandidateActionContext(7, state.candidateVersion), listed.candidateActionContext)
-        assertFalse(requireNotNull(listed.data.candidates.single().selectionTarget).global)
+        assertTrue(requireNotNull(listed.data.candidates.single().selectionTarget).global)
         assertEquals(2, menuInputs.size)
     }
 
@@ -324,5 +327,27 @@ class DirectRimePublicationStateTest {
         assertSame(renamedEntry, state.inputMethodEntryCached)
         assertEquals(version, state.candidateVersion)
         assertEquals(3, menuInputs.size)
+    }
+
+    @Test fun snapshotCandidatesCarryTheGlobalPageBase() {
+        val state = state()
+        val target = requireNotNull(
+            build(state, snapshot(revision = 2, pageBase = 12)).paged().data.candidates.single().selectionTarget
+        )
+        assertEquals("第二页起用全局下标选中", 12, target.index)
+        assertTrue(target.global)
+    }
+
+    @Test fun windowPayloadReplacesThePageAndKeepsGlobalTargets() {
+        val state = state()
+        val items = arrayOf(CandidateWord("1", "窗0", ""), CandidateWord("2", "窗1", ""))
+        val window = CandidateWindowController.Window(offset = 12, items = items, hasPrev = true, hasNext = true)
+        val event = build(state, snapshot(revision = 2), window = window).paged()
+        assertSame(window.items, event.data.candidates)
+        assertEquals(listOf(12, 13), event.data.candidates.map { it.selectionTarget!!.index })
+        assertTrue(event.data.candidates.all { it.selectionTarget!!.global })
+        assertTrue(event.data.hasPrev)
+        assertTrue(event.data.hasNext)
+        assertEquals("高亮不在窗口里时为 -1", -1, event.data.cursorIndex)
     }
 }

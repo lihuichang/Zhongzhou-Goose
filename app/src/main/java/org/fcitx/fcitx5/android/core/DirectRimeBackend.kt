@@ -143,6 +143,12 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private var bindingKeys = 0
     private var bindingSelections = 0
     private var pagingMode = 1
+    /** 候选栏实测的可见格数；null 表示未启用前端分页，仍按 rime 整页发布。 */
+    private var candidateWindowSlots: Int? = null
+    /** 前端候选窗口状态：只在 owner 上读写。 */
+    private val candidateWindow = CandidateWindowController()
+    /** 已接管、还在等 key-up 的翻页键。 */
+    private val interceptedPageKeys = mutableSetOf<Int>()
     private var schemas = emptyList<Pair<String, String>>()
     private var optionRows = emptyList<List<String>>()
     private var optionsRevision = Long.MIN_VALUE
@@ -436,7 +442,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
             result.rawInputLength + 1, result.inputWasCommand, result.preedit.isNotEmpty(), wallTime, monotonicTime)
     }
     private fun publish(value: Snapshot, release: Boolean = false, forceCandidates: Boolean = false,
-                        statistics: InputOperationStatistics? = null, statisticsKey: Int? = null) {
+                        statistics: InputOperationStatistics? = null, statisticsKey: Int? = null,
+                        window: CandidateWindowController.Window? = null) {
         if (value.generation != inputSession || value.gate == 3) return
         val previous = snapshot
         snapshot = value
@@ -472,15 +479,107 @@ class DirectRimeBackend(context: Context) : InputEngine {
             startupError,
             statusHints.id,
         )
+        // Actions that do not carry a key (selection, option toggles, ...) restart the window at
+        // the first page of whatever the engine now shows.
+        val effectiveWindow = window ?: candidateWindowSlots?.let { slots ->
+            candidateWindow.setSlots(slots)
+            candidateWindow.onSnapshot(value.generation, pageCandidates(value), !value.lastPage)
+            candidateWindow.window
+        }
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
-            forceCandidates, statistics, statisticsKey,
+            forceCandidates, statistics, statisticsKey, effectiveWindow,
         )
         if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
             assetPrewarmer.invalidate()
             requestAssetPrewarm()
         }
+    }
+
+    /** Owner only: what the page key / composition change should publish. */
+    private class WindowPublish(
+        val snapshot: Snapshot,
+        val window: CandidateWindowController.Window?,
+    )
+
+    private fun pageCandidates(value: Snapshot): Array<CandidateWord> =
+        DirectRimePresentation.candidates(value)
+
+    /**
+     * Owner only. 普通按键的窗口状态：新的组字回到第一窗；翻页键由 [interceptPageKey] 接管，
+     * 不再交给 rime，所以这里没有“页变化补偿”。
+     */
+    private fun withCandidateWindow(previous: Snapshot?, result: Snapshot, release: Boolean): WindowPublish {
+        val slots = candidateWindowSlots ?: return WindowPublish(result, null)
+        candidateWindow.setSlots(slots)
+        if (release) return WindowPublish(result, candidateWindow.window)
+        // 边界上没接管的翻页键（窗口翻不动时交回 rime）只改页、不改组字：保持窗口不变。
+        val pageOnly = previous != null && previous.ready && result.ready &&
+            previous.generation == result.generation && previous.preedit == result.preedit &&
+            result.commit.isEmpty() && result.page != previous.page
+        val newComposition = !pageOnly && (previous == null || previous.generation != result.generation ||
+            previous.preedit != result.preedit ||
+            !previous.candidates.contentEquals(result.candidates))
+        if (newComposition) {
+            candidateWindow.onSnapshot(result.generation, pageCandidates(result), !result.lastPage)
+        }
+        return WindowPublish(result, candidateWindow.window)
+    }
+
+    /** 接管翻页键：返回 true 表示这个按键不再交给 rime。 */
+    private fun interceptPageKey(sym: Int, states: UInt, up: Boolean): Boolean {
+        if (up && interceptedPageKeys.remove(sym)) return true
+        if (candidateWindowSlots == null || states != 0u) return false
+        // 只有正在组字且有候选时才接管；否则逗号句号必须照常上屏。
+        val value = snapshot ?: return false
+        if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return false
+        val direction = candidateWindowDirection(sym) ?: return false
+        if (!candidateWindow.canTurn(direction)) return false
+        if (up) {
+            interceptedPageKeys.remove(sym)
+        } else {
+            interceptedPageKeys.add(sym)
+            advanceCandidateWindow(direction)
+        }
+        return true
+    }
+
+    private fun candidateWindowDirection(sym: Int): Int? = when (sym) {
+        KEY_COMMA, KEY_BRACKET_LEFT, KEY_MINUS, KEY_PAGE_UP -> -1
+        KEY_PERIOD, KEY_BRACKET_RIGHT, KEY_EQUAL, KEY_PAGE_DOWN -> 1
+        else -> null
+    }
+
+    /** Owner only：按可见格数换一窗，用不改组合的快照发布。 */
+    private fun advanceCandidateWindow(direction: Int) {
+        val value = snapshot ?: return
+        if (!value.ready || value.preedit.isEmpty()) return
+        val turn = candidateWindow.turn(direction) ?: return
+        if (turn.needsFetch) {
+            candidateWindow.onFetched(
+                turn.fetchOffset,
+                fetchWindowCandidates(value.generation, turn.fetchOffset, turn.fetchLimit),
+            )
+        }
+        val window = candidateWindow.window ?: return
+        publish(value, window = window, forceCandidates = true)
+    }
+
+    private fun fetchWindowCandidates(generation: Long, offset: Int, limit: Int): Array<CandidateWord> =
+        Native.candidates(generation, offset, limit).toList().chunked(2)
+            .map { CandidateWord("", it[0], it[1]) }
+            .toTypedArray()
+
+    private companion object {
+        const val KEY_COMMA = 0x2c
+        const val KEY_PERIOD = 0x2e
+        const val KEY_MINUS = 0x2d
+        const val KEY_EQUAL = 0x3d
+        const val KEY_BRACKET_LEFT = 0x5b
+        const val KEY_BRACKET_RIGHT = 0x5d
+        const val KEY_PAGE_UP = 0xff55
+        const val KEY_PAGE_DOWN = 0xff56
     }
 
     private fun requestAssetPrewarm() {
@@ -535,6 +634,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
             val previous = snapshot
+            // 翻页键由前端接管：一旦交给 rime，页被钉住后“上一页”就没有信号了。
+            if (!bypass && interceptPageKey(sym, states, up)) return@onOwner
             val collectStatistics = !bypass && shouldCollectStatistics(statisticsSource, previous)
             val wallTime = if (collectStatistics) System.currentTimeMillis() else 0L
             val monotonicTime = if (collectStatistics) SystemClock.elapsedRealtime() else 0L
@@ -542,7 +643,9 @@ class DirectRimeBackend(context: Context) : InputEngine {
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             if (result != null) {
                 val statistics = if (collectStatistics) statisticsFromResult(statisticsSource!!, previous!!, result, wallTime, monotonicTime) else null
-                publish(result, release = up, statistics = statistics, statisticsKey = if (up) null else sym)
+                val windowed = withCandidateWindow(previous, result, up)
+                publish(windowed.snapshot, release = up, statistics = statistics,
+                    statisticsKey = if (up) null else sym, window = windowed.window)
             }
             if (!up && result?.ready == true) {
                 bindingKeys++
@@ -688,6 +791,9 @@ class DirectRimeBackend(context: Context) : InputEngine {
         }
     }
     override suspend fun setCandidatePagingMode(mode: Int) { onOwner { pagingMode = mode; refreshPresentation(forceCandidates = true) } }
+    override suspend fun setCandidateWindowSlots(slots: Int?) {
+        onOwner { candidateWindowSlots = slots?.coerceIn(1, 64) }
+    }
     private fun refreshPresentation(forceCandidates: Boolean = false) {
         // Read fresh output; never move raw input or replay a commit-bearing cached snapshot.
         act(13, forceCandidates = forceCandidates)

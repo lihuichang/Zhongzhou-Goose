@@ -27,7 +27,14 @@ class Snapshot(
     /** -1 when not collected; otherwise pre-operation UTF-16 length << 1 plus the command bit. */
     val inputStatistics: Long = -1L,
     /** Changes only when the selectable tab labels or spans change. */
-    val tabsRevision: Long = 0L
+    val tabsRevision: Long = 0L,
+    /**
+     * 当前页第一个候选在整条候选列表里的全局下标（`menu.page_no * page_size`）。
+     *
+     * 前端按可见格数分页后，显示出来的候选可能不来自 rime 的当前页；选中一律用
+     * `pageBase + pageLocalIndex` 的全局下标，避免页内下标落到别的页上。
+     */
+    val pageBase: Int = 0,
 ) {
     companion object {
         /** JNI has compared all display fields. Keep prior snapshots immutable and never replay their commit. */
@@ -36,7 +43,7 @@ class Snapshot(
             previous.preedit, previous.schema, previous.ascii, previous.page, previous.lastPage,
             previous.cursorBytes, previous.candidates, previous.comments, previous.tabs,
             previous.schemaName, previous.highlighted, previous.preview, previous.labels,
-            inputStatistics, previous.tabsRevision
+            inputStatistics, previous.tabsRevision, previous.pageBase
         )
     }
 
@@ -54,7 +61,8 @@ class Snapshot(
         preedit == previous.preedit &&
         cursorBytes == previous.cursorBytes && schema == previous.schema &&
         schemaName == previous.schemaName && ascii == previous.ascii && page == previous.page &&
-        lastPage == previous.lastPage && highlighted == previous.highlighted && preview == previous.preview &&
+        lastPage == previous.lastPage && pageBase == previous.pageBase &&
+        highlighted == previous.highlighted && preview == previous.preview &&
         candidates.contentEquals(previous.candidates) && comments.contentEquals(previous.comments) &&
         labels.contentEquals(previous.labels) && tabs.contentEquals(previous.tabs)
 
