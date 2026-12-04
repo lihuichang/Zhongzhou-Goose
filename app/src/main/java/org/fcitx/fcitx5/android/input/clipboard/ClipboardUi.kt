@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -17,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ViewAnimator
 import androidx.core.view.doOnLayout
 import androidx.core.graphics.ColorUtils
+import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.Fade
 import androidx.transition.TransitionManager
 import com.google.android.material.chip.Chip
@@ -40,15 +42,28 @@ import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.view
 import splitties.views.dsl.core.verticalLayout
 import splitties.views.dsl.core.wrapContent
-import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.gravityCenter
 import splitties.views.setPaddingDp
 import timber.log.Timber
 
-class ClipboardUi(override val ctx: Context, private val theme: Theme, private val searchMode: Boolean = false,
-                  private val palette: ClipboardColors = if (searchMode) ClipboardColors.panel(ctx) else ClipboardColors.keyboard(theme)) : Ui {
+class ClipboardUi(
+    override val ctx: Context,
+    private val theme: Theme,
+    private val searchMode: Boolean = false,
+    private val palette: ClipboardColors = if (searchMode) ClipboardColors.panel(ctx) else ClipboardColors.keyboard(theme),
+    private val onListTouchFinished: (Boolean) -> Unit = {},
+) : Ui {
 
-    val recyclerView = recyclerView {
+    val recyclerView: RecyclerView = object : RecyclerView(ctx) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            val handled = super.dispatchTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_UP -> onListTouchFinished(event.flags and MotionEvent.FLAG_CANCELED == 0)
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> onListTouchFinished(false)
+            }
+            return handled
+        }
+    }.apply {
         addItemDecoration(SpacesItemDecoration(dp(4)))
     }
 
@@ -129,9 +144,32 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme, private v
         setIconFromTheme(SLOT_SEARCH, R.drawable.ic_clipboard_history_search_24)
     }
 
+    private var categoryBarCollapsed by AppPrefs.getInstance().internal.clipboardCategoryBarCollapsed
+
+    val categoryToggleButton = ToolButton(ctx, categoryToggleIcon(), theme).apply {
+        setOnClickListener {
+            categoryBarCollapsed = !categoryBarCollapsed
+            if (!disableAnimation) TransitionManager.beginDelayedTransition(root)
+            applyCategoryBarCollapsed()
+        }
+    }
+
+    private fun categoryToggleIcon() =
+        if (categoryBarCollapsed) R.drawable.ic_baseline_expand_more_24 else R.drawable.ic_baseline_expand_less_24
+
+    private fun applyCategoryBarCollapsed() {
+        categoryBar.visibility = if (categoryBarCollapsed) View.GONE else View.VISIBLE
+        categoryToggleButton.setIcon(categoryToggleIcon())
+        categoryToggleButton.contentDescription = ctx.getString(
+            if (categoryBarCollapsed) R.string.clipboard_category_bar_expand else R.string.clipboard_category_bar_collapse
+        )
+    }
+
     val extension = horizontalLayout {
+        add(categoryToggleButton, lParams(dp(40), dp(40)))
         add(deleteAllButton, lParams(dp(40), dp(40)))
         add(searchButton, lParams(dp(40), dp(40)))
+        if (searchMode) categoryToggleButton.visibility = View.GONE else applyCategoryBarCollapsed()
     }
 
     private fun setDeleteButtonShown(enabled: Boolean) {

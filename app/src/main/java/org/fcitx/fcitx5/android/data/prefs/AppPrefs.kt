@@ -39,6 +39,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val firstRun = bool("first_run", true)
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
+        val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
@@ -730,6 +731,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
+        ) { clipboardListening.getValue() }
+        val clipboardExtractUrl = switch(
+            R.string.clipboard_extract_url, "clipboard_extract_url", false,
+            R.string.clipboard_extract_summary
+        ) { clipboardListening.getValue() }
+        val clipboardExtractEmail = switch(
+            R.string.clipboard_extract_email, "clipboard_extract_email", false,
+            R.string.clipboard_extract_summary
         ) { clipboardListening.getValue() }
     }
 

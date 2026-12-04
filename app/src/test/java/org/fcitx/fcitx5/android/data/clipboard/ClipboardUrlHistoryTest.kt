@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.clipboardManager
@@ -32,16 +33,17 @@ class ClipboardUrlHistoryTest {
         (ClipboardManager.entries(ClipboardCategory.All, query).load(PagingSource.LoadParams.Refresh(null, 16, false))
             as PagingSource.LoadResult.Page<Int, ClipboardEntry>).data
 
+    private suspend fun finishWork() {
+        shadowOf(Looper.getMainLooper()).idle()
+        withTimeout(10_000) {
+            ClipboardManager.coroutineContext[Job]!!.children.toList().forEach { it.join() }
+        }
+    }
+
     @Test fun firstSystemCopyIsFilteredWithoutPluginsAndPluginsSeeTheFilteredUrl() = runBlocking {
         ClipboardManager.init(appContext)
         val oldTransformer = ClipboardManager.transformer
         val marker = UUID.randomUUID().toString()
-        suspend fun finishWork() {
-            shadowOf(Looper.getMainLooper()).idle()
-            withTimeout(10_000) {
-                ClipboardManager.coroutineContext[Job]!!.children.toList().forEach { it.join() }
-            }
-        }
         try {
             ClipboardManager.transformer = null
             val plain = "https://example.test/?id=$marker&value=a%26b"
@@ -67,6 +69,44 @@ class ClipboardUrlHistoryTest {
             assertEquals("$second&plugin=1", search("$marker-second").single().text)
         } finally {
             ClipboardManager.transformer = oldTransformer
+            finishWork()
+            ClipboardManager.closeDatabase()
+        }
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun systemCopyStoresEnabledPartsBelowTheOriginalAndSkipsSensitiveText() = runBlocking {
+        ClipboardManager.init(appContext)
+        val prefs = AppPrefs.getInstance().clipboard
+        val previousUrls = prefs.clipboardExtractUrl.getValue()
+        val previousEmails = prefs.clipboardExtractEmail.getValue()
+        suspend fun copy(text: String, sensitive: Boolean = false) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(50))
+            appContext.clipboardManager.setPrimaryClip(plainTextClip(text, sensitive))
+            ClipboardManager.onPrimaryClipChanged()
+            finishWork()
+        }
+        try {
+            val marker = UUID.randomUUID().toString()
+            val url = "https://${marker}.test/info"
+            val email = "hello@${marker}.test"
+            val original = "联系 $email，详情 $url"
+            prefs.clipboardExtractUrl.setValue(true)
+            prefs.clipboardExtractEmail.setValue(true)
+            copy(original)
+            assertEquals(listOf(original, email, url), search(marker).map { it.text })
+            assertEquals(original, ClipboardManager.lastEntry?.text)
+
+            val secretMarker = "$marker-secret"
+            val sensitive = "私密地址 hello@${secretMarker}.test，网址 https://${secretMarker}.test"
+            copy(sensitive, sensitive = true)
+            val privateEntry = search(secretMarker).single()
+            assertEquals(sensitive, privateEntry.text)
+            assertTrue(privateEntry.sensitive)
+        } finally {
+            prefs.clipboardExtractUrl.setValue(previousUrls)
+            prefs.clipboardExtractEmail.setValue(previousEmails)
             finishWork()
             ClipboardManager.closeDatabase()
         }

@@ -20,8 +20,16 @@ interface ClipboardDao {
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET text=:text WHERE id=:id AND deleted=0")
     suspend fun updateText(id: Int, text: String): Int
 
-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET timestamp=:timestamp WHERE id=:id")
-    suspend fun updateTime(id: Int, timestamp: Long)
+    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET timestamp=:timestamp WHERE id=:id AND pinned=0 AND deleted=0")
+    suspend fun updateTimeIfUnpinned(id: Int, timestamp: Long)
+
+    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET timestamp=:timestamp WHERE id=:id AND pinned=1 AND deleted=0")
+    suspend fun updatePinnedTime(id: Int, timestamp: Long)
+
+    data class PinnedPosition(val id: Int, val timestamp: Long)
+
+    @Query("SELECT id, timestamp FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=1 AND deleted=0 ORDER BY timestamp DESC, id DESC")
+    suspend fun pinnedPositions(): List<PinnedPosition>
 
     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET originalText=:originalText WHERE id=:id AND originalText=''")
     suspend fun updateOriginalTextIfEmpty(id: Int, originalText: String)
@@ -35,7 +43,7 @@ interface ClipboardDao {
     @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE rowId=:rowId AND deleted=0 LIMIT 1")
     suspend fun get(rowId: Long): ClipboardEntry?
 
-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 AND (:hideFavorites=0 OR pinned=0) ORDER BY pinned DESC, timestamp DESC")
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 AND (:hideFavorites=0 OR pinned=0) ORDER BY pinned DESC, timestamp DESC, id DESC")
     fun allEntries(hideFavorites: Boolean): PagingSource<Int, ClipboardEntry>
 
     /** Same category boundaries as the keyboard page, with literal substring filtering. */
@@ -48,31 +56,31 @@ interface ClipboardDao {
             "OR (:category='Remote' AND source='${ClipboardEntry.SOURCE_REMOTE}')) " +
             "AND (text LIKE '%' || :query || '%' ESCAPE '\\' " +
             "OR originalText LIKE '%' || :query || '%' ESCAPE '\\') " +
-            "ORDER BY pinned DESC, timestamp DESC"
+            "ORDER BY pinned DESC, timestamp DESC, id DESC"
     )
     fun searchEntriesPaged(query: String, category: String, hideFavoritesInAll: Boolean): PagingSource<Int, ClipboardEntry>
 
-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=1 AND deleted=0 ORDER BY timestamp DESC")
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=1 AND deleted=0 ORDER BY timestamp DESC, id DESC")
     fun favoriteEntries(): PagingSource<Int, ClipboardEntry>
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
                 "WHERE source=:source AND text NOT LIKE 'content://%' AND text NOT LIKE 'file://%' AND pinned=0 AND deleted=0 " +
-                "ORDER BY timestamp DESC"
+                "ORDER BY timestamp DESC, id DESC"
     )
     fun textEntriesBySource(source: String): PagingSource<Int, ClipboardEntry>
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
                 "WHERE source=:source AND deleted=0 " +
-                "ORDER BY pinned DESC, timestamp DESC"
+                "ORDER BY pinned DESC, timestamp DESC, id DESC"
     )
     fun entriesBySource(source: String): PagingSource<Int, ClipboardEntry>
 
     @Query(
         "SELECT * FROM ${ClipboardEntry.TABLE_NAME} " +
                 "WHERE (text LIKE 'content://%' OR text LIKE 'file://%') AND deleted=0 " +
-                "ORDER BY pinned DESC, timestamp DESC"
+                "ORDER BY pinned DESC, timestamp DESC, id DESC"
     )
     fun mediaEntries(): PagingSource<Int, ClipboardEntry>
 

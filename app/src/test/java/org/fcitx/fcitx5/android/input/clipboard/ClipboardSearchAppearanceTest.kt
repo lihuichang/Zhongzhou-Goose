@@ -12,7 +12,9 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.chip.Chip
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -36,6 +38,35 @@ class ClipboardSearchAppearanceTest {
         clipboardEntryColor = 0xfffff000.toInt(), keyTextColor = 0xff0011ff.toInt(),
         accentKeyBackgroundColor = 0xff009900.toInt(), accentKeyTextColor = 0xffff00ff.toInt(),
         keyPressHighlightColor = 0xff00ffff.toInt(), popupBackgroundColor = 0xffaa1100.toInt())
+
+    @Test fun collapsingTheKeyboardCategoriesPersistsWithoutHidingSearchCategories() {
+        val pref = AppPrefs.getInstance().internal.clipboardCategoryBarCollapsed
+        val previous = pref.getValue()
+        try {
+            pref.setValue(false)
+            val keyboardUi = ClipboardUi(appContext, keyboard)
+            keyboardUi.setSelectedCategory(ClipboardCategory.Favorites)
+            assertEquals(View.VISIBLE, keyboardUi.categoryBar.visibility)
+            keyboardUi.categoryToggleButton.performClick()
+            assertEquals(View.GONE, keyboardUi.categoryBar.visibility)
+            assertEquals(appContext.getString(R.string.clipboard_category_bar_expand),
+                keyboardUi.categoryToggleButton.contentDescription)
+
+            val recreated = ClipboardUi(appContext, keyboard)
+            assertEquals(View.GONE, recreated.categoryBar.visibility)
+            val searchContext = SettingsUiPreferences.themedContext(appContext, SettingsUiPreferences.read(appContext))
+            val searchUi = ClipboardUi(searchContext, keyboard, searchMode = true)
+            assertEquals(View.VISIBLE, searchUi.categoryBar.visibility)
+            assertEquals(View.GONE, searchUi.categoryToggleButton.visibility)
+
+            keyboardUi.categoryToggleButton.performClick()
+            assertEquals(View.VISIBLE, keyboardUi.categoryBar.visibility)
+            assertEquals(appContext.getString(ClipboardCategory.Favorites.titleRes),
+                children(keyboardUi.categoryBar).filterIsInstance<TextView>().single { it.isSelected }.text)
+        } finally {
+            pref.setValue(previous)
+        }
+    }
 
     @Test fun cardsGroupsAndFeedbackUseEverySelectedPanelPalette() {
         val originalSelection = SettingsUiPreferences.read(appContext)

@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import com.google.android.material.snackbar.BaseTransientBottomBar.BaseCallback
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.snackbar.SnackbarContentLayout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -67,6 +68,7 @@ import org.fcitx.fcitx5.android.utils.styledColorOrDefault
 import splitties.dimensions.dp
 import splitties.resources.styledColor
 import splitties.views.dsl.core.withTheme
+import timber.log.Timber
 
 /** Shared cards, paging and entry actions for the keyboard page and attached search panel. */
 internal class ClipboardContent(
@@ -135,7 +137,8 @@ internal class ClipboardContent(
             theme,
             context.dp(clipboardEntryRadius.toFloat()),
             clipboardMaskSensitive,
-            colors
+            colors,
+            onStartPinnedDrag = ::startPinnedDrag
         ) {
             override fun onPin(id: Int) {
                 service.lifecycleScope.launch { ClipboardManager.pin(id) }
@@ -297,8 +300,83 @@ internal class ClipboardContent(
         filter.value = filter.value.copy(query = query)
     }
 
+    private val touchHelper by lazy {
+        ItemTouchHelper(object : ItemTouchHelper.Callback() {
+            override fun isLongPressDragEnabled() = false
+
+            private fun isPinned(holder: RecyclerView.ViewHolder) =
+                adapter.getEntryAt(holder.bindingAdapterPosition)?.pinned == true
+
+            override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
+                val horizontal = ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+                val drag = if (isPinned(viewHolder)) horizontal or ItemTouchHelper.UP or ItemTouchHelper.DOWN else 0
+                return makeMovementFlags(drag, horizontal)
+            }
+
+            override fun canDropOver(
+                recyclerView: RecyclerView,
+                current: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ) = isPinned(target)
+
+            override fun chooseDropTarget(
+                selected: RecyclerView.ViewHolder,
+                dropTargets: MutableList<RecyclerView.ViewHolder>,
+                curX: Int,
+                curY: Int
+            ): RecyclerView.ViewHolder? {
+                val centerX = curX + selected.itemView.width / 2
+                val centerY = curY + selected.itemView.height / 2
+                return dropTargets.firstOrNull { target ->
+                    val view = target.itemView
+                    centerX in view.left until view.right && centerY in view.top until view.bottom
+                }
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ) = adapter.movePinnedDrag(viewHolder.bindingAdapterPosition, target.bindingAdapterPosition)
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                val entry = adapter.getEntryAt(viewHolder.bindingAdapterPosition) ?: return
+                service.lifecycleScope.launch {
+                    maybeQueueRemoteSuppression(entry.id)
+                    maybeQueueMediaSourceDeletionTarget(entry.id)
+                    ClipboardManager.delete(entry.id)
+                    showUndoSnackbar(entry.id)
+                }
+            }
+        })
+    }
+
+    private fun startPinnedDrag(holder: ClipboardAdapter.ViewHolder): Boolean {
+        if (holder.itemView.parent !== ui.recyclerView || !adapter.beginPinnedDrag(holder.bindingAdapterPosition)) {
+            return false
+        }
+        touchHelper.startDrag(holder)
+        return true
+    }
+
+    private fun finishPinnedDrag(commit: Boolean) {
+        val move = adapter.finishPinnedDrag(commit) ?: return
+        service.lifecycleScope.launch {
+            var applied = false
+            try {
+                applied = ClipboardManager.movePinnedEntry(move.id, move.adjacentId, move.after)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.w(error, "Failed to reorder pinned clipboard items")
+            } finally {
+                if (!applied) adapter.clearDragPreview(move)
+            }
+        }
+    }
+
     val ui by lazy {
-        ClipboardUi(context, theme, searchMode, colors).apply {
+        ClipboardUi(context, theme, searchMode, colors, onListTouchFinished = ::finishPinnedDrag).apply {
             recyclerView.apply {
                 layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
                 itemAnimator = null
@@ -306,32 +384,7 @@ internal class ClipboardContent(
             }
             setSelectedCategory(currentCategory)
             setOnCategorySelectedListener(::submitCategory)
-            ItemTouchHelper(object : ItemTouchHelper.Callback() {
-                override fun getMovementFlags(
-                    recyclerView: RecyclerView,
-                    viewHolder: RecyclerView.ViewHolder
-                ): Int {
-                    return makeMovementFlags(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT)
-                }
-
-                override fun onMove(
-                    recyclerView: RecyclerView,
-                    viewHolder: RecyclerView.ViewHolder,
-                    target: RecyclerView.ViewHolder
-                ): Boolean {
-                    return false
-                }
-
-                override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                    val entry = adapter.getEntryAt(viewHolder.bindingAdapterPosition) ?: return
-                    service.lifecycleScope.launch {
-                        maybeQueueRemoteSuppression(entry.id)
-                        maybeQueueMediaSourceDeletionTarget(entry.id)
-                        ClipboardManager.delete(entry.id)
-                        showUndoSnackbar(entry.id)
-                    }
-                }
-            }).attachToRecyclerView(recyclerView)
+            touchHelper.attachToRecyclerView(recyclerView)
             enableUi.enableButton.setOnClickListener {
                 clipboardEnabledPref.setValue(true)
             }
@@ -486,6 +539,7 @@ internal class ClipboardContent(
         submitCategory(currentCategory)
         adapterSubmitJob = scope.launch {
             filter.collectLatest { selection ->
+                adapter.clearDragPreview()
                 // The cancelled collector cannot publish an older query or category's page.
                 if (selection.query.isNotEmpty()) delay(120)
                 ui.recyclerView.scrollToPosition(0)
@@ -497,6 +551,7 @@ internal class ClipboardContent(
     }
 
     fun onDetached() {
+        touchHelper.attachToRecyclerView(null)
         prefs.clipboardHideFavoritesInAll.unregisterOnChangeListener(hideFavoritesListener)
         if (!searchMode) clipboardEnabledPref.unregisterOnChangeListener(clipboardEnabledListener)
         adapter.onDetached()

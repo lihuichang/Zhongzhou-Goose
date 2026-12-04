@@ -34,6 +34,7 @@ class ClipboardSearchPagingTest {
         database = Room.inMemoryDatabaseBuilder(hostDatabaseContext(appContext), ClipboardDatabase::class.java)
             .setQueryExecutor(executor).setTransactionExecutor(executor)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE).allowMainThreadQueries().build()
+        ReflectionHelpers.setStaticField(ClipboardManager::class.java, "clbDb", database)
         ReflectionHelpers.setStaticField(ClipboardManager::class.java, "clbDao", dao)
     }
     @After fun close() { database.close() }
@@ -96,6 +97,24 @@ class ClipboardSearchPagingTest {
         }
         assertEquals(listOf(3), page(ClipboardCategory.All, "needle").map { it.id })
         assertTrue(page(ClipboardCategory.Remote, "needle").isEmpty())
+    }
+
+    @Test fun movingPinsUsesTheirIdsAcrossFiltersAndPastingKeepsTheirOrder() = runBlocking {
+        dao.insert(ClipboardEntry(id = 1, text = "shown first", timestamp = 100, pinned = true))
+        dao.insert(ClipboardEntry(id = 2, text = "hidden", timestamp = 99, pinned = true))
+        dao.insert(ClipboardEntry(id = 3, text = "shown last", timestamp = 99, pinned = true))
+        dao.insert(ClipboardEntry(id = 4, text = "plain", timestamp = 98))
+        val favorites = ClipboardCategory.Favorites
+        assertEquals(listOf(1, 3, 2), page(favorites).map { it.id })
+        assertTrue(ClipboardManager.movePinnedEntry(1, 3, after = true))
+        assertEquals(listOf(3, 1, 2), page(favorites).map { it.id })
+        ClipboardManager.markUsed(1, 200)
+        assertEquals(listOf(3, 1, 2), page(favorites).map { it.id })
+        assertFalse(ClipboardManager.movePinnedEntry(1, 4, after = true))
+        assertEquals(98L, dao.get(4)?.timestamp)
+        ClipboardManager.markUsed(4, 200)
+        assertEquals(200L, dao.get(4)?.timestamp)
+        assertEquals(listOf(3, 1), page(favorites, "shown").map { it.id })
     }
 
     @Test fun everyMatchCanBePagedAndPinDeleteChangesInvalidateTheSource() = runBlocking {

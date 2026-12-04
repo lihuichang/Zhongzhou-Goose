@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.ImageButton
 import android.widget.PopupWindow
+import android.widget.PopupMenu
 import android.graphics.drawable.GradientDrawable
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
@@ -78,6 +79,7 @@ class ClipboardSearchPanelTest {
         database = Room.inMemoryDatabaseBuilder(hostDatabaseContext(appContext), ClipboardDatabase::class.java)
             .setQueryExecutor(executor).setTransactionExecutor(executor)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE).allowMainThreadQueries().build()
+        ReflectionHelpers.setStaticField(ClipboardManager::class.java, "clbDb", database)
         ReflectionHelpers.setStaticField(ClipboardManager::class.java, "clbDao", database.clipboardDao())
         runBlocking {
             listOf(
@@ -128,6 +130,62 @@ class ClipboardSearchPanelTest {
         }
     private fun ids(session: ClipboardSearchController.Session) = session.content.adapter.snapshot().items.map { it.id }.toSet()
     private fun screenY(view: View) = IntArray(2).also(view::getLocationOnScreen)[1]
+
+    @Test fun pinnedCardsOpenTheMenuOnHoldAndReorderOnDragRelease() {
+        runBlocking {
+            database.clipboardDao().insert(ClipboardEntry(id = 5, text = "另一条收藏", pinned = true, timestamp = 5))
+        }
+        val session = open(ClipboardCategory.Favorites)
+        val recycler = session.content.ui.recyclerView
+        val adapter = session.content.adapter
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        fun popup(): PopupMenu? = ReflectionHelpers.getField(adapter, "popupMenu")
+        fun gesture(finish: Int, drag: Boolean) {
+            await { recycler.findViewHolderForAdapterPosition(1) != null }
+            val source = recycler.findViewHolderForAdapterPosition(0)!!.itemView
+            val target = recycler.findViewHolderForAdapterPosition(1)!!.itemView
+            val x = (source.left + source.right) / 2f
+            val y = (source.top + source.bottom) / 2f
+            val dx = (target.left + target.right) / 2f - x
+            val dy = (target.top + target.bottom) / 2f - y
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int, progress: Float) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    x + dx * progress, y + dy * progress, 0)
+                try {
+                    assertTrue(recycler.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+            touch(MotionEvent.ACTION_DOWN, 0f)
+            mainLooper.idleFor(AppPrefs.getInstance().keyboard.longPressDelay.getValue() + 20L, TimeUnit.MILLISECONDS)
+            assertNull(popup())
+            if (drag) {
+                for (progress in listOf(0.3f, 0.7f, 1f)) {
+                    touch(MotionEvent.ACTION_MOVE, progress)
+                    mainLooper.idleFor(16, TimeUnit.MILLISECONDS)
+                }
+                assertEquals(5, adapter.getEntryAt(1)?.id)
+                assertNull(popup())
+            }
+            touch(finish, if (drag) 1f else 0f)
+            mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
+        }
+
+        gesture(MotionEvent.ACTION_UP, drag = false)
+        assertNotNull(popup())
+        popup()?.dismiss()
+        idle()
+
+        gesture(MotionEvent.ACTION_CANCEL, drag = true)
+        assertEquals(5, adapter.getEntryAt(0)?.id)
+        assertNull(popup())
+
+        gesture(MotionEvent.ACTION_UP, drag = true)
+        await { adapter.snapshot().items.map { it.id } == listOf(3, 5) }
+        assertNull(popup())
+    }
 
     @Test fun resultsAreVirtualizedAboveTheFixedSearchAndGroupControls() {
         val session = open()

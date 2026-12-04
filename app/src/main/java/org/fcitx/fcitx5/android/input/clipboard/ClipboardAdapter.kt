@@ -5,12 +5,15 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.graphics.Bitmap
+import android.graphics.PointF
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import android.util.Patterns
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.PopupMenu
 import androidx.core.net.toUri
 import androidx.paging.PagingDataAdapter
@@ -30,6 +33,7 @@ import org.fcitx.fcitx5.android.utils.item
 import org.fcitx.fcitx5.android.utils.loadThumbnailBitmap
 import org.fcitx.fcitx5.android.utils.queryFileName
 import splitties.resources.styledColor
+import kotlin.math.abs
 import kotlin.math.min
 
 abstract class ClipboardAdapter(
@@ -37,6 +41,7 @@ abstract class ClipboardAdapter(
     private val entryRadius: Float,
     private val maskSensitive: Boolean,
     private val colors: ClipboardColors = ClipboardColors.keyboard(theme),
+    private val onStartPinnedDrag: ((ViewHolder) -> Boolean)? = null,
 ) : PagingDataAdapter<ClipboardEntry, ClipboardAdapter.ViewHolder>(diffCallback) {
 
     companion object {
@@ -101,6 +106,19 @@ abstract class ClipboardAdapter(
 
     private var popupMenu: PopupMenu? = null
 
+    internal data class PinnedMove(val id: Int, val adjacentId: Int, val after: Boolean)
+
+    private class Drag(val id: Int, val originalPosition: Int, val order: MutableList<Int>) {
+        var move: PinnedMove? = null
+        var released = false
+    }
+
+    private var drag: Drag? = null
+
+    init {
+        addOnPagesUpdatedListener { clearDragPreview() }
+    }
+
     class ViewHolder(val entryUi: ClipboardEntryUi) : RecyclerView.ViewHolder(entryUi.root) {
         var thumbnailJob: Job? = null
         var boundThumbnailKey: String? = null
@@ -112,7 +130,7 @@ abstract class ClipboardAdapter(
         ViewHolder(ClipboardEntryUi(parent.context, theme, entryRadius, colors))
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val entry = getItem(position) ?: return
+        val entry = getItem(pagingPosition(position)) ?: return
         with(holder.entryUi) {
             val displayText = if (entry.isUriEntry()) {
                 compactUriLabel(ctx, entry)
@@ -139,24 +157,7 @@ abstract class ClipboardAdapter(
                     }
                 }
             }
-            root.setOnClickListener {
-                if (entry.isUriEntry()) {
-                    // For media entries, click shows menu
-                    showEntryMenu(
-                        anchor = root,
-                        entry = entry,
-                        linkUri = linkUri,
-                        searchQuery = searchQuery,
-                        dialNumber = dialNumber,
-                        splittableText = splittableText
-                    )
-                } else {
-                    // For text entries, click pastes
-                    onPaste(entry)
-                }
-            }
-            root.setOnLongClickListener {
-                // For all entries, long click shows menu
+            fun showMenu() {
                 showEntryMenu(
                     anchor = root,
                     entry = entry,
@@ -165,8 +166,63 @@ abstract class ClipboardAdapter(
                     dialNumber = dialNumber,
                     splittableText = splittableText
                 )
-                true
             }
+            root.setOnClickListener {
+                if (entry.isUriEntry()) showMenu() else onPaste(entry)
+            }
+            val startDrag = onStartPinnedDrag
+            if (entry.pinned && startDrag != null) {
+                bindPinnedDrag(holder, startDrag, ::showMenu)
+            } else {
+                root.setOnTouchListener(null)
+                root.setOnLongClickListener { showMenu(); true }
+            }
+        }
+    }
+
+    private fun bindPinnedDrag(holder: ViewHolder, startDrag: (ViewHolder) -> Boolean, showMenu: () -> Unit) {
+        val root = holder.entryUi.root
+        val touchSlop = ViewConfiguration.get(root.context).scaledTouchSlop
+        var down: PointF? = null
+        var held = false
+        root.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    down = PointF(event.x, event.y)
+                    held = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val origin = down
+                    if (held && origin != null &&
+                        (abs(event.x - origin.x) > touchSlop || abs(event.y - origin.y) > touchSlop)
+                    ) {
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (startDrag(holder)) {
+                            held = false
+                            down = null
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (held && event.actionMasked == MotionEvent.ACTION_UP &&
+                        event.flags and MotionEvent.FLAG_CANCELED == 0
+                    ) showMenu()
+                    held = false
+                    down = null
+                }
+            }
+            false
+        }
+        root.setOnLongClickListener {
+            if (down == null) {
+                showMenu()
+            } else {
+                // A stationary long press opens the existing menu on release.
+                // A moving finger hands the same touch sequence to ItemTouchHelper.
+                held = true
+                root.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            true
         }
     }
 
@@ -261,9 +317,48 @@ abstract class ClipboardAdapter(
         super.onViewRecycled(holder)
     }
 
-    fun getEntryAt(position: Int) = getItem(position)
+    private fun pagingPosition(position: Int) = drag?.order?.getOrNull(position) ?: position
+
+    fun getEntryAt(position: Int): ClipboardEntry? =
+        pagingPosition(position).takeIf { it in 0 until itemCount }?.let(::peek)
+
+    internal fun beginPinnedDrag(position: Int): Boolean {
+        if (drag != null) return false
+        val entry = getEntryAt(position)?.takeIf { it.pinned } ?: return false
+        popupMenu?.dismiss()
+        drag = Drag(entry.id, position, MutableList(itemCount) { it })
+        return true
+    }
+
+    internal fun movePinnedDrag(from: Int, to: Int): Boolean {
+        val current = drag?.takeUnless { it.released } ?: return false
+        if (from == to || getEntryAt(from)?.id != current.id) return false
+        val adjacent = getEntryAt(to)?.takeIf { it.pinned } ?: return false
+        current.order.add(to, current.order.removeAt(from))
+        current.move = if (to == current.originalPosition) null else PinnedMove(current.id, adjacent.id, from < to)
+        notifyItemMoved(from, to)
+        return true
+    }
+
+    internal fun finishPinnedDrag(commit: Boolean): PinnedMove? {
+        val current = drag?.takeUnless { it.released } ?: return null
+        val move = current.move.takeIf { commit }
+        if (move == null) clearDragPreview() else current.released = true
+        return move
+    }
+
+    internal fun clearDragPreview(expectedMove: PinnedMove? = null) {
+        val current = drag ?: return
+        if (expectedMove != null && current.move !== expectedMove) return
+        drag = null
+        if (current.move != null) {
+            @Suppress("NotifyDataSetChanged")
+            notifyDataSetChanged()
+        }
+    }
 
     fun onDetached() {
+        clearDragPreview()
         scope.cancel()
         popupMenu?.dismiss()
         popupMenu = null

@@ -91,6 +91,8 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private val localLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitLocal
     private val remoteLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitRemote
     private val mediaLimitPref = AppPrefs.getInstance().clipboard.clipboardHistoryLimitMedia
+    private val extractUrlPref = AppPrefs.getInstance().clipboard.clipboardExtractUrl
+    private val extractEmailPref = AppPrefs.getInstance().clipboard.clipboardExtractEmail
 
     @Keep
     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
@@ -199,7 +201,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 originalText = existing.originalText.ifEmpty { sourceUri }
             )
             try {
-                clbDao.updateTime(existing.id, entry.timestamp)
+                clbDao.updateTimeIfUnpinned(existing.id, entry.timestamp)
                 if (updated.originalText != existing.originalText) {
                     clbDao.updateOriginalTextIfEmpty(existing.id, sourceUri)
                 }
@@ -224,7 +226,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                 if (notifyListeners) {
                     updateLastEntry(updated)
                 }
-                clbDao.updateTime(it.id, normalizedEntry.timestamp)
+                clbDao.updateTimeIfUnpinned(it.id, normalizedEntry.timestamp)
                 updated
             } ?: run {
                 val insertedEntry = clbDb.withTransaction {
@@ -395,8 +397,32 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     suspend fun unpin(id: Int) = clbDao.updatePinStatus(id, false)
 
+    /** Resolve the drop against the current order, including pins hidden by a filter or paging. */
+    suspend fun movePinnedEntry(id: Int, adjacentId: Int, after: Boolean): Boolean = clbDb.withTransaction {
+        if (id == adjacentId) return@withTransaction false
+        val positions = clbDao.pinnedPositions()
+        val from = positions.indexOfFirst { it.id == id }
+        val adjacent = positions.indexOfFirst { it.id == adjacentId }
+        if (from == -1 || adjacent == -1) return@withTransaction false
+        val to = adjacent - (if (from < adjacent) 1 else 0) + (if (after) 1 else 0)
+        if (from == to) return@withTransaction false
+
+        val reordered = positions.toMutableList()
+        reordered.add(to, reordered.removeAt(from))
+        var upper = Long.MAX_VALUE
+        for ((index, position) in reordered.withIndex()) {
+            // Reuse the timestamps in display order. When old timestamps tie,
+            // leave enough room for a strictly descending rest of the list.
+            val lower = Long.MIN_VALUE + (positions.lastIndex - index)
+            val timestamp = positions[index].timestamp.coerceIn(lower, upper)
+            if (position.timestamp != timestamp) clbDao.updatePinnedTime(position.id, timestamp)
+            if (index < positions.lastIndex) upper = timestamp - 1
+        }
+        true
+    }
+
     suspend fun markUsed(id: Int, timestamp: Long = System.currentTimeMillis()) {
-        clbDao.updateTime(id, timestamp)
+        clbDao.updateTimeIfUnpinned(id, timestamp)
     }
 
     suspend fun updateText(id: Int, text: String) {
@@ -683,8 +709,36 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
                     val filtered = HostClipboardFilter.transform(raw)
                     transformer?.invoke(filtered) ?: filtered
                 } ?: return@withLock
+                insertExtractedEntries(entry)
                 insertOrUpdateEntry(entry, notifyListeners = true)
             }
+        }
+    }
+
+    /**
+     * 按设置从文字条目中提取网址／电邮，各存为一条。时间戳略早于原条目，
+     * 使整段文字仍排在最前且仍是 [lastEntry]；敏感内容与媒体不提取。
+     */
+    private suspend fun insertExtractedEntries(entry: ClipboardEntry) {
+        if (entry.sensitive || entry.isUriEntry() || !entry.type.startsWith("text/")) return
+        val limit = if (entry.source == ClipboardEntry.SOURCE_REMOTE) remoteLimitPref else localLimitPref
+        val available = (limit.getValue() - 1).coerceAtLeast(0)
+        if (available == 0) return
+        val parts = ClipboardTextExtractor.extract(
+            entry.text,
+            urls = extractUrlPref.getValue(),
+            emails = extractEmailPref.getValue()
+        ).take(available)
+        // History retention uses insertion IDs, so insert the first match last among the extras.
+        for (index in parts.indices.reversed()) {
+            insertOrUpdateEntry(
+                ClipboardEntry(
+                    text = parts[index],
+                    timestamp = entry.timestamp - 1 - index,
+                    source = entry.source
+                ),
+                notifyListeners = false
+            )
         }
     }
 
