@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.annotation.SuppressLint
 import android.os.Build
 
 import android.content.Context
@@ -20,6 +21,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.util.SparseIntArray
 import android.view.Gravity
 import android.view.KeyEvent
@@ -99,6 +101,7 @@ import splitties.views.gravityCenter
 import timber.log.Timber
 import java.util.WeakHashMap
 import kotlin.math.absoluteValue
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -427,6 +430,7 @@ abstract class BaseKeyboard(
 
     // 退格键"上滑清空"：长按进入连删后弹出提示条，手指滑进提示条区域即清空正文。
     private var backspaceClearPopup: PopupWindow? = null
+    private var backspaceClearPopupOffset = 0
     private var backspaceClearTriggered = false
 
     private val selectionSwipeThreshold = dp(10f)
@@ -2168,7 +2172,7 @@ abstract class BaseKeyboard(
                     showBackspaceClearPopup(v)
                 }
                 this.onRepeatMoveListener = { v, x, y ->
-                    if (!backspaceClearTriggered && checkBackspaceClearPopupHit(v, x, y)) {
+                    if (!backspaceClearTriggered && checkBackspaceClearPopupHit(x, y)) {
                         backspaceClearTriggered = true
                         InputFeedbacks.hapticFeedback(v, true)
                         if (composing) {
@@ -3724,12 +3728,14 @@ abstract class BaseKeyboard(
      * 由退格键长按进入连删（[CustomGestureView.onRepeatStartListener]）时调用，
      * 提示条显示在退格键正上方，手指滑进其区域即触发清空。
      */
+    @SuppressLint("RtlHardcoded")
     private fun showBackspaceClearPopup(anchorView: View) {
         dismissBackspaceClearPopup()
         backspaceClearTriggered = false
-        val popupWidth = anchorView.width * 2
-        val popupHeight = dp(40)
+        if (width <= 0 || anchorView.width <= 0) return
         val textView = TextView(context).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             // 合成中上滑只清编码区（发 Escape），提示条显示 "Esc"；非合成时清空整个
             // 输入框，沿用原"上滑清空"文案。
             text = if (composing) "Esc" else context.getString(R.string.backspace_swipe_to_clear)
@@ -3742,14 +3748,30 @@ abstract class BaseKeyboard(
             }
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
+        val textWidth = ceil(textView.paint.measureText(textView.text.toString())).toInt() +
+            textView.paddingLeft + textView.paddingRight
+        val popupWidth = maxOf(anchorView.width * 2, textWidth).coerceAtMost(width)
+        textView.measure(
+            View.MeasureSpec.makeMeasureSpec(popupWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val popupHeight = maxOf(dp(40), textView.measuredHeight)
+        val location = IntArray(2)
+        anchorView.getLocationInWindow(location)
+        val keyX = location[0]
+        getLocationInWindow(location)
+        val anchorLeft = keyX - location[0]
+        val centeredLeft = anchorLeft + (anchorView.width - popupWidth) / 2
+        val xOffset = centeredLeft.coerceIn(0, width - popupWidth) - anchorLeft
         val popup = PopupWindow(textView, popupWidth, popupHeight, false).apply {
             isTouchable = false
             isOutsideTouchable = false
             animationStyle = 0
         }
-        val xOffset = -(anchorView.width / 2)
         val yOffset = -(popupHeight + anchorView.height)
-        popup.showAsDropDown(anchorView, xOffset, yOffset)
+        // The horizontal offset is expressed in physical coordinates.
+        popup.showAsDropDown(anchorView, xOffset, yOffset, Gravity.LEFT)
+        backspaceClearPopupOffset = xOffset
         backspaceClearPopup = popup
     }
 
@@ -3761,16 +3783,12 @@ abstract class BaseKeyboard(
     /**
      * 手指是否落在提示条区域内。
      *
-     * 坐标是相对退格键的：提示条横向以键中心对齐、宽度为键宽的两倍，纵向位于键上方
-     * 一个提示条高度的范围内。
+     * 坐标相对退格键，沿用弹窗的横向位置和尺寸。
      */
-    private fun checkBackspaceClearPopupHit(anchorView: View, touchX: Float, touchY: Float): Boolean {
-        backspaceClearPopup ?: return false
-        val popupWidth = anchorView.width * 2
-        val popupHeight = dp(40)
-        val popupLeft = -(anchorView.width / 2).toFloat()
-        val popupRight = popupLeft + popupWidth
-        return touchX in popupLeft..popupRight && touchY in -(popupHeight.toFloat())..0f
+    private fun checkBackspaceClearPopupHit(touchX: Float, touchY: Float): Boolean {
+        val popup = backspaceClearPopup ?: return false
+        val left = backspaceClearPopupOffset.toFloat()
+        return touchX in left..(left + popup.width) && touchY in -popup.height.toFloat()..0f
     }
 
     /**

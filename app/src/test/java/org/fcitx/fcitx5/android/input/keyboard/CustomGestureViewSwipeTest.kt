@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.widget.PopupWindow
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.view.allViews
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -19,6 +22,8 @@ import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +32,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
@@ -306,6 +313,50 @@ class CustomGestureViewSwipeTest {
             assertEquals(1, h.clicks)
         } finally {
             h.destroy()
+        }
+    }
+
+    @Test
+    @Config(sdk = [28])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun clearHintFitsTheKeyboardAndOnlyRespondsInsideItsDisplayedWidth() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            SplitKeyboardStateManager.init(activity)
+            val context = activity.createConfigurationContext(Configuration(activity.resources.configuration).apply {
+                fontScale = 2f
+            })
+            val rows = listOf(listOf(SpaceKey(percentWidth = 0.98f), BackspaceKey(percentWidth = 0.02f)))
+            val keyboard = object : BaseKeyboard(context, ThemePreset.PixelLight, { rows }) {
+                override fun currentLayoutSignature() = "backspace-clear-hint"
+            }
+            activity.setContentView(keyboard)
+            keyboard.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY))
+            keyboard.layout(0, 0, 360, 160)
+            val key = keyboard.allViews.filterIsInstance<KeyView>().single { it.def.viewId == R.id.button_backspace }
+            val bounds = Rect(0, 0, key.width, key.height)
+            keyboard.offsetDescendantRectToMyCoords(key, bounds)
+            key.onRepeatStartListener!!.invoke(key)
+            val popup = ReflectionHelpers.getField<PopupWindow>(keyboard, "backspaceClearPopup")
+            val offset = ReflectionHelpers.getField<Int>(keyboard, "backspaceClearPopupOffset")
+            val label = popup.contentView as TextView
+            assertEquals(1, label.maxLines)
+            assertTrue(popup.width >= label.paint.measureText(label.text.toString()) + label.paddingLeft + label.paddingRight)
+            label.measure(View.MeasureSpec.makeMeasureSpec(popup.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            assertTrue("弹窗应容纳大字号单行文字", popup.height >= label.measuredHeight)
+            assertTrue(popup.width > key.width * 2)
+            assertTrue(bounds.left + offset >= 0)
+            assertTrue(bounds.left + offset + popup.width <= keyboard.width)
+
+            key.onRepeatMoveListener!!.invoke(key, offset - 1f, -1f)
+            assertSame(popup, ReflectionHelpers.getField<PopupWindow>(keyboard, "backspaceClearPopup"))
+            key.onRepeatMoveListener!!.invoke(key, offset + 1f, 1f - popup.height)
+            assertNull(ReflectionHelpers.getField<PopupWindow?>(keyboard, "backspaceClearPopup"))
+        } finally {
+            controller.pause().stop().destroy()
         }
     }
 
