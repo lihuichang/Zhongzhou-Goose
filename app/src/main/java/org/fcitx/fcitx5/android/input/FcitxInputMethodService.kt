@@ -585,6 +585,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         setCandidateWindowSlots(slots)
     }
 
+    /** 候选栏布局后回填本窗实际显示数 N；与按键同一条有序队列，保证翻页用的是最新值。 */
+    fun postCandidateWindowDisplayed(n: Int): Job = postFcitxJob("candidate-window") {
+        reportCandidateWindowDisplayed(n)
+    }
+
     /** Capture at the time of the key, before either the service or native owner queues it. */
     private fun postFcitxKeyJob(category: String, block: suspend FcitxAPI.() -> Unit): Job =
         postFcitxKeyJobWithTicket(category) { block() }

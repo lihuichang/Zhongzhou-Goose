@@ -16,7 +16,7 @@ class CandidateWindowControllerTest {
     private fun controller(slots: Int, session: Long = 1, size: Int = 10, hasNext: Boolean = false) =
         CandidateWindowController(slots).apply {
             beginSession(session)
-            onSnapshot(session, page(size), hasNext)
+            onSnapshot(session, page(size), pageBase = 0, hasNext)
         }
 
     @Test
@@ -104,7 +104,7 @@ class CandidateWindowControllerTest {
         val c = controller(slots = 5, size = 6, hasNext = true)
         c.turn(1)
         c.onFetched(5, page(6, prefix = "x"))
-        c.onSnapshot(1, page(4, prefix = "new"), hasNext = false)
+        c.onSnapshot(1, page(4, prefix = "new"), pageBase = 0, hasNext = false)
         assertEquals(0, c.window!!.offset)
         assertEquals(4, c.window!!.items.size)
         assertFalse(c.window!!.hasNext)
@@ -115,7 +115,7 @@ class CandidateWindowControllerTest {
         val c = controller(slots = 5, size = 6, hasNext = true)
         c.beginSession(2)
         assertNull(c.window)
-        c.onSnapshot(2, page(3), hasNext = false)
+        c.onSnapshot(2, page(3), pageBase = 0, hasNext = false)
         assertEquals(0, c.window!!.offset)
     }
 
@@ -124,8 +124,8 @@ class CandidateWindowControllerTest {
         val c = controller(slots = 5, size = 6, hasNext = true)
         c.turn(1)
         c.onFetched(5, page(6, prefix = "x"))
-        c.setSlots(4)
-        assertEquals(4, c.slots)
+        c.setCapacity(4)
+        assertEquals(4, c.capacity)
         assertEquals(5, c.pendingRequest()!!.fetchOffset)
         assertEquals(5, c.pendingRequest()!!.fetchLimit)
     }
@@ -133,10 +133,21 @@ class CandidateWindowControllerTest {
     @Test
     fun slotChangeOnFirstWindowReslicesSnapshots() {
         val c = controller(slots = 5, size = 6)
-        c.setSlots(3)
+        c.setCapacity(3)
         assertEquals(3, c.window!!.items.size)
         assertEquals(0, c.window!!.offset)
         assertFalse(c.awaitingFetch)
+    }
+
+    @Test
+    fun emptySnapshotDoesNotCrash() {
+        // 候选项为空时高亮槽位无意义，不能让 coerceIn(0, -1) 越界。
+        val c = CandidateWindowController(5)
+        c.beginSession(1)
+        c.onSnapshot(1, emptyArray(), pageBase = 0, hasNext = false, highlightedSlot = 0)
+        // 空窗内无槽位，窗内高亮返回 -1，但内部状态必须是合法的 0。
+        assertEquals(-1, c.highlightSlot())
+        assertEquals(-1, c.highlightedGlobal())
     }
 
     @Test

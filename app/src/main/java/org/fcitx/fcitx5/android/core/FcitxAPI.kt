@@ -181,6 +181,9 @@ interface FcitxAPI {
      */
     suspend fun setCandidateWindowSlots(slots: Int?) {}
 
+    /** 候选栏布局后回填本窗实际显示数 N（长词时 N < 容量）；下一窗起点按 N 推进。 */
+    suspend fun reportCandidateWindowDisplayed(n: Int) {}
+
     suspend fun offsetCandidatePage(delta: Int)
 
     suspend fun triggerCandidateListTabAction(id: Int)

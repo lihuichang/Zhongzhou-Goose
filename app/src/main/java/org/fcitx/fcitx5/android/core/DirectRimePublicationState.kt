@@ -45,6 +45,7 @@ internal class DirectRimePublicationState(
         statistics: InputOperationStatistics? = null,
         statisticsKey: Int? = null,
         window: CandidateWindowController.Window? = null,
+        windowHighlight: Int? = null,
     ): List<FcitxEvent<*>> {
         val newSession = isNewSession(value.generation)
         val imeChanged = ime != inputMethodEntryCached
@@ -73,9 +74,12 @@ internal class DirectRimePublicationState(
         // published candidates and their targets must describe the window, not rime's page.
         val candidates = window?.items ?: DirectRimePresentation.candidates(value)
         val cursorIndex = if (window == null) value.highlighted else {
-            val global = if (value.highlighted >= 0) value.pageBase + value.highlighted else -1
-            if (global >= window.offset && global < window.offset + window.items.size)
-                global - window.offset else -1
+            // 翻页后高亮（首选）应跟随 rime 的高亮全局下标；不在窗内时为 -1。
+            windowHighlight ?: run {
+                val global = if (value.highlighted >= 0) value.pageBase + value.highlighted else -1
+                if (global >= window.offset && global < window.offset + window.items.size)
+                    global - window.offset else -1
+            }
         }
         val candidateEvent = if (window != null) {
             FcitxEvent.PagedCandidateEvent(

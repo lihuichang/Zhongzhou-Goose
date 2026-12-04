@@ -173,6 +173,24 @@ class HorizontalCandidateComponent :
         service.postCandidateWindowSlots(slots)
     }
 
+    /**
+     * 回填本窗实际显示数 N。
+     *
+     * N = 第一行真正放下的候选数（长词时小于容量）；后端下一窗起点按 N 推进，
+     * 被挤到下一行的候选不会丢也不会重复。只在 N 变化时下发，避免每帧抖动。
+     */
+    private var lastReportedDisplayed = 0
+    private fun reportDisplayedIfChanged(layoutChildCount: Int) {
+        if (appliedWindowSlots <= 0) return
+        val size = adapter.candidates.size
+        if (size <= 0) return
+        // 第一行真正可见的个数；全部放下时就是总数。
+        val n = firstRowVisibleSlotCount(size).coerceAtLeast(1)
+        if (n == lastReportedDisplayed) return
+        lastReportedDisplayed = n
+        service.postCandidateWindowDisplayed(n)
+    }
+
     companion object {
         /** 展开面板的关闭信号（负起点）；0 是合法的第一窗起点，不能再当关闭用。 */
         internal const val CLOSE_EXPANDED = -1
@@ -502,6 +520,8 @@ class HorizontalCandidateComponent :
                 }
                 refreshExpanded(cnt)
                 pushWindowSlots()
+                // 回填本窗实际显示数：下一窗起点按这个数推进，长词被挤掉的候选不丢不重复。
+                reportDisplayedIfChanged(cnt)
                 // Must not touch the adapter synchronously here: we are inside
                 // dispatchLayout, and any notify* crashes with "Cannot call this
                 // method while RecyclerView is computing a layout or scrolling"
@@ -698,9 +718,8 @@ class HorizontalCandidateComponent :
         val isNewFirstPageSnapshot =
             !data.hasPrev && !candidates.contentEquals(lastPagedCandidatesSnapshot)
         if (isNewFirstPageSnapshot) {
-            // New composing snapshot on the first page; keep it unhighlighted until moved
-            // (unless the "highlight first candidate" preference is enabled).
-            highlightMovedInCurrentComposition = false
+            // 开启偏好：新组字首窗直接高亮窗首；关闭偏好：等用户移动方向键/翻页后再亮。
+            highlightMovedInCurrentComposition = highlightFirstCandidate
             // Reset movement baseline for the new snapshot to avoid false positive move detection.
             lastPagedCursor = normalizedCursor
             lastPagedHasPrev = data.hasPrev
@@ -714,6 +733,8 @@ class HorizontalCandidateComponent :
             }
         }
 
+        // 关闭偏好且用户尚未移动：吞掉窗首高亮（normalizedCursor == 0 → -1）。
+        // 方向键移动、翻页、开启偏好时：正常高亮当前槽位。
         val effectiveActiveIndex = if (
             !highlightFirstCandidate &&
             !highlightMovedInCurrentComposition &&

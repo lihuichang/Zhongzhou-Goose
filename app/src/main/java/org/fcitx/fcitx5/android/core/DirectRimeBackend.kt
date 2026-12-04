@@ -443,7 +443,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
     }
     private fun publish(value: Snapshot, release: Boolean = false, forceCandidates: Boolean = false,
                         statistics: InputOperationStatistics? = null, statisticsKey: Int? = null,
-                        window: CandidateWindowController.Window? = null) {
+                        window: CandidateWindowController.Window? = null, windowHighlight: Int? = null) {
         if (value.generation != inputSession || value.gate == 3) return
         val previous = snapshot
         snapshot = value
@@ -482,13 +482,16 @@ class DirectRimeBackend(context: Context) : InputEngine {
         // Actions that do not carry a key (selection, option toggles, ...) restart the window at
         // the first page of whatever the engine now shows.
         val effectiveWindow = window ?: candidateWindowSlots?.let { slots ->
-            candidateWindow.setSlots(slots)
-            candidateWindow.onSnapshot(value.generation, pageCandidates(value), !value.lastPage)
+            candidateWindow.setCapacity(slots)
+            // rime 页内高亮槽位即窗首候选在 rime 页里的位置；窗口回到第一窗时以此为初始高亮。
+            candidateWindow.onSnapshot(value.generation, pageCandidates(value), value.pageBase, !value.lastPage,
+                value.highlighted.coerceAtLeast(0))
             candidateWindow.window
         }
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
             forceCandidates, statistics, statisticsKey, effectiveWindow,
+            windowHighlight ?: candidateWindow.highlightSlot().takeIf { effectiveWindow != null },
         )
         if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
@@ -509,11 +512,16 @@ class DirectRimeBackend(context: Context) : InputEngine {
     /**
      * Owner only. 普通按键的窗口状态：新的组字回到第一窗；翻页键由 [interceptPageKey] 接管，
      * 不再交给 rime，所以这里没有“页变化补偿”。
+     *
+     * 边界上交回 rime 的翻页键只改页、不改组字：此时只能更新快照覆盖范围（供后续切片），
+     * 不能把窗口钉回 0，否则末页翻「上一页」再按「下一页」会回到第一页循环。
      */
     private fun withCandidateWindow(previous: Snapshot?, result: Snapshot, release: Boolean): WindowPublish {
         val slots = candidateWindowSlots ?: return WindowPublish(result, null)
-        candidateWindow.setSlots(slots)
+        candidateWindow.setCapacity(slots)
         if (release) return WindowPublish(result, candidateWindow.window)
+        // 高亮在 rime 页内的槽位（rime 高亮候选在当前页的下标）。
+        val highlightedSlot = result.highlighted.coerceAtLeast(0)
         // 边界上没接管的翻页键（窗口翻不动时交回 rime）只改页、不改组字：保持窗口不变。
         val pageOnly = previous != null && previous.ready && result.ready &&
             previous.generation == result.generation && previous.preedit == result.preedit &&
@@ -522,20 +530,48 @@ class DirectRimeBackend(context: Context) : InputEngine {
             previous.preedit != result.preedit ||
             !previous.candidates.contentEquals(result.candidates))
         if (newComposition) {
-            candidateWindow.onSnapshot(result.generation, pageCandidates(result), !result.lastPage)
+            candidateWindow.onSnapshot(result.generation, pageCandidates(result), result.pageBase, !result.lastPage, highlightedSlot)
+        } else if (pageOnly) {
+            // rime 自己滚了一页：更新页内容与高亮槽位，但窗口起点不动。
+            candidateWindow.onPage(pageCandidates(result), result.pageBase, !result.lastPage, highlightedSlot)
         }
         return WindowPublish(result, candidateWindow.window)
     }
 
-    /** 接管翻页键：返回 true 表示这个按键不再交给 rime。 */
-    private fun interceptPageKey(sym: Int, states: UInt, up: Boolean): Boolean {
+    /** 接管候选相关按键：返回 true 表示这个按键不再交给 rime。 */
+    private fun interceptCandidateKey(sym: Int, states: UInt, up: Boolean): Boolean {
         if (up && interceptedPageKeys.remove(sym)) return true
-        if (candidateWindowSlots == null || states != 0u) return false
-        // 只有正在组字且有候选时才接管；否则逗号句号必须照常上屏。
+        if (candidateWindowSlots == null) return false
+        // 只有正在组字且有候选时才接管；否则逗号句号/方向键/空格必须照常上屏或移动光标。
+        // 注意：不能因 states != 0u 就放行——软键盘空格路径带了非零 states，
+        // 放行会让 rime 用页内高亮（=0）选中首窗第一个，与看到的窗高亮错位。
         val value = snapshot ?: return false
         if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return false
+        // 空格上屏：组字且有候选时，空格选中当前窗高亮，不交给 rime。
+        if (sym == KEY_SPACE) {
+            if (up) {
+                interceptedPageKeys.remove(sym)
+            } else {
+                interceptedPageKeys.add(sym)
+                commitHighlightedCandidate()
+            }
+            return true
+        }
+        // 方向键：窗内移动高亮，顶到窗头/窗尾翻页。
+        val highlightDirection = highlightDirection(sym)
+        if (highlightDirection != null) {
+            if (up) {
+                interceptedPageKeys.remove(sym)
+            } else {
+                interceptedPageKeys.add(sym)
+                moveCandidateHighlight(highlightDirection)
+            }
+            return true
+        }
+        // 翻页键。
         val direction = candidateWindowDirection(sym) ?: return false
-        if (!candidateWindow.canTurn(direction)) return false
+        // 到末页/首页边界时吞掉按键：不交回 rime，否则 rime 会从末页滚回第一页造成循环。
+        if (!candidateWindow.canTurn(direction)) return true
         if (up) {
             interceptedPageKeys.remove(sym)
         } else {
@@ -543,6 +579,12 @@ class DirectRimeBackend(context: Context) : InputEngine {
             advanceCandidateWindow(direction)
         }
         return true
+    }
+
+    private fun highlightDirection(sym: Int): Int? = when (sym) {
+        KEY_LEFT, KEY_UP -> -1
+        KEY_RIGHT, KEY_DOWN -> 1
+        else -> null
     }
 
     private fun candidateWindowDirection(sym: Int): Int? = when (sym) {
@@ -563,7 +605,58 @@ class DirectRimeBackend(context: Context) : InputEngine {
             )
         }
         val window = candidateWindow.window ?: return
-        publish(value, window = window, forceCandidates = true)
+        publish(value, window = window, forceCandidates = true,
+            windowHighlight = candidateWindow.highlightSlot())
+    }
+
+    /**
+     * Owner only：方向键在窗内移动高亮；顶到窗头/窗尾时翻页。
+     *
+     * 翻页后高亮落到新窗对应槽位（回退落上页窗尾，前进落下页窗首）。
+     * 到边界无法再动时返回 false（位置不变，由前端做「高亮闪一下」反馈）。
+     */
+    private fun moveCandidateHighlight(direction: Int): Boolean {
+        val value = snapshot ?: return false
+        if (!value.ready || value.preedit.isEmpty()) return false
+        val result = candidateWindow.moveHighlight(direction)
+        if (result is CandidateWindowController.MoveResult.Blocked) return false
+        // 翻到新窗需要取数时，补取候选（与 advanceCandidateWindow 一致），否则窗内为空。
+        val request = candidateWindow.pendingRequest()
+        if (request != null) {
+            candidateWindow.onFetched(
+                request.fetchOffset,
+                fetchWindowCandidates(value.generation, request.fetchOffset, request.fetchLimit),
+            )
+        }
+        val window = candidateWindow.window ?: return false
+        publish(value, window = window, forceCandidates = true,
+            windowHighlight = candidateWindow.highlightSlot())
+        return true
+    }
+
+    /**
+     * Owner only：前端布局回填本窗实际显示数 N（长词时 N < 容量）。
+     *
+     * 下一窗起点按 N 推进，被挤到下一行的候选不会丢也不会重复。
+     */
+    private fun reportWindowDisplayed(n: Int) {
+        val value = snapshot ?: return
+        candidateWindow.reportDisplayed(n)
+    }
+
+    /**
+     * 空格上屏：在组字且有候选时，空格不再交给 rime，而是选中当前窗高亮的全局下标。
+     *
+     * rime 页和前端窗口不对齐，直接把空格交给 rime 会选中 rime 页内高亮，
+     * 与用户看到的高亮候选错位；这里用全局选中（action 11）保证「上屏 = 当前高亮」。
+     */
+    private fun commitHighlightedCandidate(): Boolean {
+        val value = snapshot ?: return false
+        if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return false
+        val global = candidateWindow.highlightedGlobal()
+        if (global < 0) return false
+        act(11, global)
+        return true
     }
 
     private fun fetchWindowCandidates(generation: Long, offset: Int, limit: Int): Array<CandidateWord> =
@@ -578,10 +671,15 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private companion object {
         const val KEY_COMMA = 0x2c
         const val KEY_PERIOD = 0x2e
+        const val KEY_SPACE = 0x20
         const val KEY_MINUS = 0x2d
         const val KEY_EQUAL = 0x3d
         const val KEY_BRACKET_LEFT = 0x5b
         const val KEY_BRACKET_RIGHT = 0x5d
+        const val KEY_LEFT = 0xff51
+        const val KEY_UP = 0xff52
+        const val KEY_RIGHT = 0xff53
+        const val KEY_DOWN = 0xff54
         const val KEY_PAGE_UP = 0xff55
         const val KEY_PAGE_DOWN = 0xff56
     }
@@ -638,8 +736,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
             val previous = snapshot
-            // 翻页键由前端接管：一旦交给 rime，页被钉住后“上一页”就没有信号了。
-            if (!bypass && interceptPageKey(sym, states, up)) return@onOwner
+            // 候选相关键由前端接管：一旦交给 rime，页被钉住后“上一页”就没有信号了。
+            if (!bypass && interceptCandidateKey(sym, states, up)) return@onOwner
             val collectStatistics = !bypass && shouldCollectStatistics(statisticsSource, previous)
             val wallTime = if (collectStatistics) System.currentTimeMillis() else 0L
             val monotonicTime = if (collectStatistics) SystemClock.elapsedRealtime() else 0L
@@ -804,8 +902,13 @@ class DirectRimeBackend(context: Context) : InputEngine {
         }
     }
 
+    /** 前端布局回填本窗实际显示数 N（长词时 N < 容量）。 */
+    override suspend fun reportCandidateWindowDisplayed(n: Int) {
+        onOwner { reportWindowDisplayed(n) }
+    }
+
     /**
-     * Owner only：可见格数变化后立即按新容量重排当前第一窗。
+     * Owner only：容量变化后立即按新容量重排当前第一窗。
      *
      * 组字过程中每一键都会换一批候选，但“能放下几个”要等布局量完才知道；如果只把新容量留给
      * 下一次按键，当前这一屏就会停在旧窗口（例如上一页只放得下 4 个，新一页能放 6 个却仍显示 4）。
@@ -815,10 +918,11 @@ class DirectRimeBackend(context: Context) : InputEngine {
         if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return
         val window = candidateWindow.window ?: return
         if (window.offset != 0) return
-        candidateWindow.setSlots(slots)
+        candidateWindow.setCapacity(slots)
         val resized = candidateWindow.window ?: return
         if (resized.items.size == window.items.size) return
-        publish(value, window = resized, forceCandidates = true)
+        publish(value, window = resized, forceCandidates = true,
+            windowHighlight = candidateWindow.highlightSlot())
     }
     private fun refreshPresentation(forceCandidates: Boolean = false) {
         // Read fresh output; never move raw input or replay a commit-bearing cached snapshot.

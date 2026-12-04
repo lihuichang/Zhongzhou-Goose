@@ -3,26 +3,20 @@ package org.fcitx.fcitx5.android.core
 
 
 /**
- * 前端候选窗口的分页状态机。
+ * 前端候选窗口的分页状态机（纯逻辑，不碰 Android / 引擎，便于 JVM 单测）。
  *
- * 设计目标（P1）：候选栏按**可见格数**切页，而不是按 rime 的 `page_size`；
- * rime 的翻页键只提供“翻页意图”，补偿产生的瞬态页由发布层抑制，不进入这里。
- *
- * 取值约定：
- * - 窗口 0 直接用快照里的当前页候选（rime 页被补偿钉在首页，页内下标 = 全局下标）；
- * - 其余窗口用 `getCandidates(offset, limit)` 按全局下标取；
- * - 取数多要一个（`slots + 1`），用来精确判断“还有没有下一页”，避免到最后一页再白跑一次。
- *
- * 纯逻辑：不碰 Android、引擎和协程，便于 JVM 单测。接线（候选栏、后端补偿、发布层抑制）
- * 不在本类范围内。
+ * 模型约定（与 owner 接线配合）：
+ * - 每窗**最多** [capacity]（容量上限，布局实测后下发，通常 1..6）；
+ * - 实际显示数 [displayed] 由前端布局后回填，长词时 N < capacity；
+ * - 下一窗起点 = 当前窗口 offset + **本窗实际显示数 displayed**（不是容量），
+ *   被挤掉的候选不会丢也不会重复；
+ * - 历史栈 [history] 记录每次前进的 (起点, 该窗实际显示数)，「上一页」弹出栈顶反推 offset；
+ * - 高亮（首选）只跟当前窗走：窗口初始/变化时 = 窗内槽位 0；方向键在窗内移动高亮；
+ *   高亮顶到窗头/窗尾时翻页，翻页后落到新窗对应槽位。
  */
-class CandidateWindowController(initialSlots: Int = DEFAULT_SLOTS) {
+class CandidateWindowController(initialCapacity: Int = DEFAULT_CAPACITY) {
 
-    /**
-     * 当前显示的一窗候选。
-     *
-     * [offset] 是全局下标；[items] 是从 [offset] 开始的可见候选（最多 [slots] 个）。
-     */
+    /** 当前显示的一窗候选。[offset] 是全局下标；[items] 从 [offset] 开始。 */
     data class Window(
         val offset: Int,
         val items: Array<CandidateWord>,
@@ -45,32 +39,40 @@ class CandidateWindowController(initialSlots: Int = DEFAULT_SLOTS) {
         }
     }
 
-    /**
-     * 一次取数请求。
-     *
-     * [needsFetch] 为 false（[Snapshot]）表示当前快照已覆盖目标窗口，不需要调引擎。
-     */
+    /** 一次取数请求。[needsFetch] 为 false（[Turn.Snapshot]）表示用当前快照即可。 */
     data class Turn(val fetchOffset: Int, val fetchLimit: Int) {
         val needsFetch: Boolean get() = fetchOffset >= 0
 
         companion object {
-            /** 用快照即可，不取数。 */
             val Snapshot = Turn(-1, 0)
         }
     }
 
-    /** 可见格数（布局实测后由候选栏下发）。 */
-    var slots: Int = initialSlots.coerceAtLeast(1)
+    /** 一次前进翻页的历史记录，用于「上一页」反推 offset。 */
+    private data class HistoryEntry(val offset: Int, val displayed: Int)
+
+    /** 容量上限（布局实测后由候选栏下发）。 */
+    var capacity: Int = initialCapacity.coerceAtLeast(1)
         private set
 
     private var session = 0L
     private var started = false
+
+    /** 当前快照页候选及其全局起点。 */
     private var pageItems: Array<CandidateWord> = emptyArray()
+    private var pageBase = 0
     private var pageHasNext = false
 
-    private var current: Window? = null
+    /** 当前窗实际显示数（前端布局后回填）。未回填时按容量估。 */
+    private var displayed = 0
+    /** 历史栈（每次前进压栈）。 */
+    private val history = ArrayDeque<HistoryEntry>()
+    /** 当前窗内高亮槽位（0 起）。 */
+    private var highlightSlot = 0
+    /** 回退翻页正在取数：取数回来后高亮要落新窗窗尾。 */
+    private var pendingTail = false
 
-    /** 取数在途/失败时用于回滚。 */
+    private var current: Window? = null
     private var previous: Window? = null
     private var pending: Turn? = null
 
@@ -78,7 +80,18 @@ class CandidateWindowController(initialSlots: Int = DEFAULT_SLOTS) {
     val offset: Int get() = current?.offset ?: 0
     val awaitingFetch: Boolean get() = pending != null
 
-    /** 在途请求；失败重试或换格数后重新取数都用它。 */
+    /** 当前窗内高亮槽位（窗内 0 起）；窗口外返回 -1。 */
+    fun highlightSlot(): Int = current?.let { h ->
+        if (highlightSlot in 0 until h.items.size) highlightSlot else -1
+    } ?: -1
+
+    /** 当前高亮候选的全局下标；-1 表示无高亮。 */
+    fun highlightedGlobal(): Int {
+        val w = current ?: return -1
+        val slot = highlightSlot()
+        return if (slot >= 0) w.offset + slot else -1
+    }
+
     fun pendingRequest(): Turn? = pending
 
     fun beginSession(session: Long) {
@@ -86,64 +99,110 @@ class CandidateWindowController(initialSlots: Int = DEFAULT_SLOTS) {
         started = true
         this.session = session
         pageItems = emptyArray()
+        pageBase = 0
         pageHasNext = false
+        displayed = 0
+        highlightSlot = 0
+        history.clear()
         current = null
         previous = null
         pending = null
     }
 
     /**
-     * 新的组字快照（即新的候选页）。
+     * 新的组字快照（打字/上屏/清空后）：窗口回到第一窗，高亮 = 窗首，历史清空。
      *
-     * 翻页补偿产生的瞬态快照由发布层抑制，因此这里收到的每个快照都代表“重新开始”，
-     * 窗口回到 0。
+     * [highlightedSlot] 是 rime 页内高亮槽位（rime 高亮即窗首第一个时传 0）。
      */
-    /**
-     * 翻页补偿后的当前页内容：只更新“快照能覆盖的范围”，不改变窗口起点。
-     *
-     * rime 页被补偿退回后，后续窗口可能还能从这一页里直接切片，所以必须替换页内容，
-     * 但不能像 [onSnapshot] 那样把窗口重置到 0。
-     */
-    fun onPage(items: Array<CandidateWord>, hasNext: Boolean) {
-        pageItems = items
-        pageHasNext = hasNext
-        pending = null
-    }
-
-    fun onSnapshot(session: Long, items: Array<CandidateWord>, hasNext: Boolean) {
+    fun onSnapshot(session: Long, items: Array<CandidateWord>, pageBase: Int, hasNext: Boolean,
+                   highlightedSlot: Int = 0) {
         if (!started || session != this.session) beginSession(session)
         pageItems = items
+        this.pageBase = pageBase
         pageHasNext = hasNext
+        history.clear()
         previous = null
         pending = null
+        displayed = 0
         current = sliceSnapshot(0)
+        // 候选项为空时高亮槽位无意义，固定为 0，避免空窗 coerceIn(0, -1) 越界。
+        val maxSlot = (current?.items?.size ?: 0) - 1
+        highlightSlot = if (maxSlot >= 0) highlightedSlot.coerceIn(0, maxSlot) else 0
     }
+
+    /**
+     * 边界上交回 rime 翻页后，rime 自己滚了一页（页变、组字不变）。
+     *
+     * 只更新快照页覆盖范围与高亮，不动当前窗口起点——否则末页翻页会把窗口钉回 0。
+     */
+    fun onPage(items: Array<CandidateWord>, pageBase: Int, hasNext: Boolean, highlightedSlot: Int = 0) {
+        pageItems = items
+        this.pageBase = pageBase
+        pageHasNext = hasNext
+        pending = null
+        val window = current ?: return
+        if (window.offset >= pageBase && window.offset < pageBase + pageItems.size) {
+            // rime 滚页后当前窗口仍在新页覆盖范围内：按原起点重切。
+            current = sliceSnapshot(window.offset)
+            val maxSlot = (current?.items?.size ?: 0) - 1
+            highlightSlot = if (maxSlot >= 0) highlightSlot.coerceIn(0, maxSlot) else 0
+        } else {
+            // rime 滚出了当前窗口覆盖范围（末页再翻循环回第一页）：窗口重置到 rime 当前页起点。
+            current = sliceSnapshot(pageBase)
+            highlightSlot = 0
+            displayed = 0
+        }
+    }
+
+    /** 前端布局回填本窗实际显示数 N（长词时 N < capacity）。 */
+    fun reportDisplayed(n: Int) {
+        if (n <= 0) return
+        displayed = n.coerceAtMost(capacity)
+    }
+
+    /** 下一窗起点按「本窗实际显示数」推进；未回填时按容量估。 */
+    private fun stepForward(fromOffset: Int): Int =
+        fromOffset + (displayed.takeIf { it > 0 } ?: capacity)
 
     /** 该方向还能不能翻（不改变状态）。 */
     fun canTurn(direction: Int): Boolean {
         val window = current ?: return false
         if (pending != null) return false
-        if (direction > 0 && !window.hasNext) return false
-        return window.offset + direction * slots >= 0
+        if (direction > 0) return window.hasNext
+        return window.offset > 0 || history.isNotEmpty()
     }
 
     /**
      * 翻页。
      *
-     * @param direction `1` 下一页，`-1` 上一页。
-     * @return [Turn.Snapshot] 表示用快照；[Turn] 表示需要取数；`null` 表示到边界或已有请求在途。
+     * 前进：压栈 (当前 offset, 当前 displayed)，目标 offset = offset + displayed。
+     * 后退：弹栈反推 offset（用上次记录的 offset）。
+     *
+     * [tailOnBack] 仅方向键回退时为 true（高亮落上页窗尾）；翻页按键回退为 false（落新窗窗首）。
+     * 翻页后高亮默认 = 新窗窗首（槽位 0）。
      */
-    fun turn(direction: Int): Turn? {
+    fun turn(direction: Int, tailOnBack: Boolean = false): Turn? {
         require(direction == 1 || direction == -1) { "direction must be 1 or -1" }
         if (pending != null) return null
         val window = current ?: return null
         if (direction > 0 && !window.hasNext) return null
-        val target = window.offset + direction * slots
-        if (target < 0) return null
+        if (direction < 0 && window.offset <= 0 && history.isEmpty()) return null
         previous = window
-        // 目标窗口完整落在当前快照内：省一次取数（rime 页被钉在首页，页内下标即全局下标）。
-        if (target + slots <= pageItems.size) {
+        val target: Int
+        if (direction > 0) {
+            val step = displayed.takeIf { it > 0 } ?: capacity
+            history.addLast(HistoryEntry(window.offset, step))
+            target = window.offset + step
+        } else {
+            // 后退：优先弹栈（用记录的 offset 反推）；栈空时回 0。
+            target = history.removeLastOrNull()?.offset ?: 0
+        }
+        if (target < 0) return null
+        // 目标窗口完整落在当前快照内：省一次取数。
+        if (target >= pageBase && target + capacity <= pageBase + pageItems.size) {
             current = sliceSnapshot(target)
+            pendingTail = direction < 0 && tailOnBack
+            highlightSlot = if (pendingTail) (current!!.items.size - 1).coerceAtLeast(0) else 0
             return Turn.Snapshot
         }
         current = Window(
@@ -152,76 +211,124 @@ class CandidateWindowController(initialSlots: Int = DEFAULT_SLOTS) {
             hasPrev = target > 0,
             hasNext = true,
         )
-        val request = Turn(target, slots + 1)
+        // 前进落窗首；回退由调用方在取数回来后落窗尾。
+        highlightSlot = 0
+        pendingTail = direction < 0 && tailOnBack
+        displayed = 0
+        val request = Turn(target, capacity + 1)
         pending = request
         return request
     }
 
     /**
-     * 取数结果。
+     * 方向键在窗内移动高亮。
      *
-     * @return 是否应用到当前窗口；起点对不上（过期请求）时返回 false 并保持原状态。
+     * - 窗内：直接移动槽位；
+     * - 高亮已在窗头再向左/上：回退到上一页，高亮落到上一页窗尾；
+     * - 高亮已在窗尾再向右/下：前进到下一页，高亮落到下一页窗头。
+     *
+     * @return [MoveResult]：实际移动结果（含是否翻页、是否因边界未动）。
      */
+    sealed class MoveResult {
+        /** 窗内移动到 [slot]。 */
+        data class Moved(val slot: Int) : MoveResult()
+        /** 翻页后落到 [slot]（新窗内）。 */
+        data class Turned(val slot: Int) : MoveResult()
+        /** 到边界无法再动（位置不变）。 */
+        object Blocked : MoveResult()
+    }
+
+    fun moveHighlight(direction: Int): MoveResult {
+        require(direction == 1 || direction == -1) { "direction must be 1 or -1" }
+        val window = current ?: return MoveResult.Blocked
+        if (pending != null) return MoveResult.Blocked
+        if (direction > 0 && highlightSlot < window.items.size - 1) {
+            highlightSlot++
+            return MoveResult.Moved(highlightSlot)
+        }
+        if (direction < 0 && highlightSlot > 0) {
+            highlightSlot--
+            return MoveResult.Moved(highlightSlot)
+        }
+        // 顶到窗头/窗尾：尝试翻页。方向键回退落上页窗尾。
+        val turn = turn(direction, tailOnBack = direction < 0) ?: return MoveResult.Blocked
+        if (turn.needsFetch) {
+            // 取数在途：等 onFetched 回来再定槽位。
+            return MoveResult.Turned(highlightSlot)
+        }
+        // 快照内翻页立即完成；回退时 highlightSlot 已由 turn() 置为窗尾。
+        return MoveResult.Turned(highlightSlot)
+    }
+
+    /** 取数结果。 */
     fun onFetched(fetchOffset: Int, items: Array<CandidateWord>): Boolean {
         val request = pending ?: return false
         if (request.fetchOffset != fetchOffset) return false
         pending = null
         val window = current ?: return false
         if (items.isEmpty()) {
-            // 已到列表末尾：退回上一窗并钉死 hasNext，避免闪一帧空白。
             current = previous?.copy(hasNext = false) ?: window.copy(items = emptyArray(), hasNext = false)
             previous = null
             return true
         }
-        val shown = minOf(slots, items.size)
+        val shown = minOf(capacity, items.size)
         current = window.copy(items = items.copyOfRange(0, shown), hasNext = items.size > shown)
+        // 回退翻页取数回来：高亮落新窗窗尾；否则保持窗首（槽位 0）。
+        if (pendingTail) {
+            highlightSlot = (current!!.items.size - 1).coerceAtLeast(0)
+        } else if (highlightSlot >= current!!.items.size) {
+            highlightSlot = (current!!.items.size - 1).coerceAtLeast(0)
+        }
+        pendingTail = false
         previous = null
         return true
     }
 
-    /** 取数失败/取消：退回上一窗，保持可重试。 */
+    /** 取数失败/取消：退回上一窗。 */
     fun onFetchFailed(fetchOffset: Int): Boolean {
         val request = pending ?: return false
         if (request.fetchOffset != fetchOffset) return false
         pending = null
+        pendingTail = false
         current = previous ?: current
         previous = null
         return true
     }
 
-    /**
-     * 可见格数变化（旋屏、分屏、单手、字号、填充样式）。
-     *
-     * 首页直接重切；其他窗口保留起点并重新取一窗（旧内容先留着，取到后替换）。
-     */
-    fun setSlots(slots: Int) {
-        val next = slots.coerceAtLeast(1)
-        if (next == this.slots) return
-        this.slots = next
+    /** 容量变化（旋屏/分屏/字号）。 */
+    fun setCapacity(capacity: Int) {
+        val next = capacity.coerceAtLeast(1)
+        if (next == this.capacity) return
+        this.capacity = next
         val window = current ?: return
         previous = null
         pending = null
+        displayed = 0
         if (window.offset == 0) {
             current = sliceSnapshot(0)
+            val maxSlot = (current?.items?.size ?: 0) - 1
+            highlightSlot = if (maxSlot >= 0) highlightSlot.coerceIn(0, maxSlot) else 0
             return
         }
         current = window.copy(hasNext = true)
         pending = Turn(window.offset, next + 1)
     }
 
+    /** 按全局下标 [offset] 从当前快照页切一窗。 */
     private fun sliceSnapshot(offset: Int): Window {
-        val from = offset.coerceIn(0, pageItems.size)
-        val to = minOf(from + slots, pageItems.size)
+        val from = (offset - pageBase).coerceIn(0, pageItems.size)
+        val to = minOf(from + capacity, pageItems.size)
+        val globalFrom = pageBase + from
         return Window(
-            offset = from,
+            offset = globalFrom,
             items = pageItems.copyOfRange(from, to),
-            hasPrev = from > 0,
+            hasPrev = globalFrom > 0 || history.isNotEmpty(),
             hasNext = to < pageItems.size || pageHasNext,
         )
     }
 
     companion object {
-        /** 首帧布局前没有实测格数时的保守值。 */
-        const val DEFAULT_SLOTS = 6
+        /** 首帧布局前没有实测容量时的保守值。 */
+        const val DEFAULT_CAPACITY = 6
     }
 }

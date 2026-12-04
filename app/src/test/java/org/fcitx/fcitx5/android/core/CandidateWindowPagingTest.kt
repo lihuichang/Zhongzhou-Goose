@@ -100,6 +100,107 @@ class CandidateWindowPagingTest {
         assertEquals(listOf(10), publishedIndexes())
     }
 
+    @Test fun boundaryPageTurnSyncsRimePageIntoWindow() = runBlocking {
+        // 列表 total=7，pageSize=4，slots=3。
+        // 窗口序列：[0,1,2] → [3,4,5] → [6]（末窗）。
+        // 末窗再按“下一页”：前端翻不动，交回 rime，rime 从 page=0 翻到 page=1（候选 4,5,6）。
+        // 修复前 rime 翻页后 pageItems 不更新，窗口还停在 offset=6；
+        // 后续翻页/选中与 rime 当前页（单字页）脱节，表现为“从单字候选开始重复”。
+        native = PagedNative(generation, total = 7, pageSize = 4)
+        NativeTestShadow.delegate = native
+        backend.setCandidateWindowSlots(3)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        assertEquals(listOf(0, 1, 2), publishedIndexes())
+
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("offset=3", listOf(3, 4, 5), publishedIndexes())
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("offset=6 末窗", listOf(6), publishedIndexes())
+
+        // 末窗再按“下一页”：交回 rime，rime 翻到 page=1（候选 4,5,6）。
+        native.keys.clear()
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("末窗翻不动，交回 rime", listOf(KEY_PERIOD), native.keys)
+        assertEquals("窗口仍停在 offset=6", listOf(6), publishedIndexes())
+
+        // 按“上一页”：前端窗口 offset=6→3。
+        backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
+        assertEquals("offset=3", listOf(3, 4, 5), publishedIndexes())
+
+        // 继续按“上一页”：offset=3→0。
+        backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
+        assertEquals("offset=0 第一窗", listOf(0, 1, 2), publishedIndexes())
+
+        // offset=0 再按“上一页”：交回 rime（rime 从 page=1 滚回 page=0）。
+        native.keys.clear()
+        backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
+        assertEquals("offset=0 已无更早窗口，交回 rime", listOf(KEY_COMMA), native.keys)
+        assertEquals("窗口保持 offset=0", listOf(0, 1, 2), publishedIndexes())
+
+        // 再按“下一页”：从 offset=0 正常前进，不再循环回第一窗。
+        native.keys.clear()
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("翻页键仍由前端接管", emptyList<Int>(), native.keys)
+        assertEquals("从 offset=0 前进到 offset=3", listOf(3, 4, 5), publishedIndexes())
+    }
+
+    @Test fun windowHighlightFollowsPaging() = runBlocking {
+        backend.setCandidateWindowSlots(5)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        assertEquals("第一窗高亮为 0", 0, publishedCursorIndex())
+
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        // 翻到第二窗（offset=5）后，首选（高亮）跟随到新窗第一个候选，窗内槽位 0，
+        // 不再停留在全局第一页的第一个候选。
+        assertEquals("翻页后首选跟随到新窗第一个候选", 0, publishedCursorIndex())
+
+        // 继续翻到第三窗（offset=10）：首选再次跟随到窗内槽位 0。
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("继续翻页后首选仍跟随到新窗第一个候选", 0, publishedCursorIndex())
+
+        // 回翻到第二窗（offset=5）：首选跟随到窗内槽位 0。
+        backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
+        assertEquals("回翻后首选跟随到窗内槽位 0", 0, publishedCursorIndex())
+    }
+
+    @Test fun spaceCommitsCurrentWindowHighlightNotFirstWindow() = runBlocking {
+        // 组字后翻到第二窗（offset=5），高亮在窗内槽位 0 = 全局 5。
+        // 空格上屏应选中全局 5（当前窗第一个），而不是全局 0（首窗第一个）。
+        backend.setCandidateWindowSlots(5)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals(listOf(5, 6, 7, 8, 9), publishedIndexes())
+
+        // 按空格上屏。
+        backend.sendKey(KEY_SPACE, 0u, 0, false, 0)
+        backend.sendKey(KEY_SPACE, 0u, 0, true, 0)
+
+        assertEquals("空格应被前端接管（不进 rime）", emptyList<Int>(), native.keys.filter { it == KEY_SPACE })
+        val selectAction = native.actions.lastOrNull { it.first == 11 }
+        assertEquals("空格应选中当前窗高亮的全局下标 5", 5, selectAction?.second)
+    }
+
+    @Test fun nextWindowOffsetFollowsReportedDisplayedCount() = runBlocking {
+        // 容量 6，但前端布局实测本窗只放下 4 个（长词）。下一窗起点应按 4 推进，
+        // 而不是按容量 6（否则候选 4、5 被跳过）。
+        backend.setCandidateWindowSlots(6)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        // 回填实际显示数 4。
+        backend.reportCandidateWindowDisplayed(4)
+
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("下一窗起点按实际显示数 4 推进", listOf(4, 5, 6, 7, 8, 9), publishedIndexes())
+
+        // 再回填：第二窗放下 3 个（更长的词），下一窗起点 = 4 + 3 = 7。
+        backend.reportCandidateWindowDisplayed(3)
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("再下一窗起点按上一窗实际显示数 3 推进", listOf(7, 8, 9, 10), publishedIndexes())
+
+        // 上一页：弹栈反推，回到 offset=4。
+        backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
+        assertEquals("上一页弹栈反推回到 offset=4", listOf(4, 5, 6, 7, 8, 9), publishedIndexes())
+    }
+
     @Test fun slotChangeReslicesTheCurrentWindowImmediately() = runBlocking {
         backend.setCandidateWindowSlots(4)
         backend.sendKey('n'.code, 0u, 0, false, 0)
@@ -138,6 +239,12 @@ class CandidateWindowPagingTest {
         return (event as FcitxEvent.PagedCandidateEvent).data.candidates.map { it.selectionTarget!!.index }
     }
 
+    private fun publishedCursorIndex(): Int {
+        val state: DirectRimePublicationState = ReflectionHelpers.getField(backend, "publicationState")
+        val event = ReflectionHelpers.getField<FcitxEvent<*>>(state, "candidateEventCached")
+        return (event as FcitxEvent.PagedCandidateEvent).data.cursorIndex
+    }
+
     /** 一个带全局候选表的假原生；翻页键由前端拦截，所以它从不换页。 */
     private class PagedNative(
         private val generation: Long,
@@ -146,16 +253,21 @@ class CandidateWindowPagingTest {
     ) : NativeTestDelegate {
         val keys = mutableListOf<Int>()
         val fetches = mutableListOf<Pair<Int, Int>>()
+        /** 捕获到的 (action, index) 调用。 */
+        val actions = mutableListOf<Pair<Int, Int>>()
         private var revision = 0L
         private var preedit = ""
+        private var rimePage = 0
 
         private fun snapshot(commit: String = ""): Snapshot {
-            val texts = (0 until minOf(pageSize, total)).map { "候选$it" }
+            val from = (rimePage * pageSize).coerceAtMost(total)
+            val to = minOf(from + pageSize, total)
+            val texts = (from until to).map { "候选$it" }
             return Snapshot(
                 generation, ++revision, 0, true, 0, commit, preedit, "fixture", false,
-                0, total <= pageSize, preedit.length, texts.toTypedArray(), emptyArray(),
-                arrayOf("同标签"), "Fixture", 0, preedit, Array(texts.size) { "${it + 1} " },
-                tabsRevision = 0, pageBase = 0,
+                rimePage, to >= total, preedit.length, texts.toTypedArray(), emptyArray(),
+                arrayOf("同标签"), "Fixture", 0, preedit, Array(texts.size) { "${(it % pageSize) + 1} " },
+                tabsRevision = 0, pageBase = from,
             )
         }
 
@@ -164,7 +276,17 @@ class CandidateWindowPagingTest {
             keys += sym
             // 真实 rime 在 has_menu 时会把翻页键当分页消费掉，不会把它写成字符。
             if (!release && sym != 0x2c && sym != 0x2e) preedit += sym.toChar()
+            // 边界上没被前端接管的翻页键交回 rime：rime 自己滚页。
+            if (!release && sym == 0x2c && rimePage > 0) rimePage--
+            if (!release && sym == 0x2e && (rimePage + 1) * pageSize < total) rimePage++
             return snapshot()
+        }
+
+        override fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean): Snapshot {
+            check(value == generation)
+            actions += action to index
+            // 模拟 rime 选中全局候选 index 并提交。
+            return snapshot(commit = "候选$index")
         }
 
         override fun candidates(value: Long, offset: Int, limit: Int): Array<String> {
@@ -179,5 +301,6 @@ class CandidateWindowPagingTest {
     private companion object {
         const val KEY_COMMA = 0x2c
         const val KEY_PERIOD = 0x2e
+        const val KEY_SPACE = 0x20
     }
 }
