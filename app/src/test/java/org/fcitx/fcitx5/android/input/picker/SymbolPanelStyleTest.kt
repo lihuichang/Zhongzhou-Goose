@@ -2,6 +2,8 @@
 package org.fcitx.fcitx5.android.input.picker
 
 import android.app.Activity
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -200,6 +202,62 @@ class SymbolPanelStyleTest {
                 "切回左侧分组栏后应恢复纵向 LinearLayoutManager",
                 linearOrientations(panel).contains(LinearLayoutManager.VERTICAL)
             )
+        } finally {
+            pref.setValue(previous)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun onlyHorizontalGroupBarsRespondToGridSwipes() {
+        val pref = AppPrefs.getInstance().symbols.symbolPanelStyle
+        val previous = pref.getValue()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            val actions = mutableListOf<KeyAction>()
+            val panel = panel(activity, actions = { actions.add(it) })
+            activity.setContentView(panel.root)
+
+            fun selectedGroup(): Int {
+                layout(panel, 360)
+                val tabs = (panel.root as ViewGroup).descendants.filterIsInstance<RecyclerView>()
+                    .single { it.layoutManager !is GridLayoutManager }
+                return tabs.getChildAdapterPosition(tabs.children.single { it.isSelected })
+            }
+
+            fun swipe(left: Boolean, finish: Int = MotionEvent.ACTION_UP) {
+                val grid = grid(panel)
+                val center = grid.width / 2f
+                val distance = activity.dp(96).toFloat() * if (left) -1 else 1
+                val startX = center - distance / 2
+                val endX = center + distance / 2
+                val y = grid.getChildAt(0).height / 2f
+                val downTime = SystemClock.uptimeMillis()
+                val events = listOf(MotionEvent.ACTION_DOWN to startX, MotionEvent.ACTION_MOVE to endX, finish to endX)
+                events.forEachIndexed { index, (action, x) ->
+                    val event = MotionEvent.obtain(downTime, downTime + index * 16L, action, x, y, 0)
+                    try {
+                        grid.dispatchTouchEvent(event)
+                    } finally {
+                        event.recycle()
+                    }
+                }
+            }
+
+            for (style in listOf(SymbolPanelStyle.BottomBar, SymbolPanelStyle.Swan, SymbolPanelStyle.Sidebar)) {
+                pref.setValue(style)
+                panel.refresh()
+                assertEquals(0, selectedGroup())
+                swipe(left = false)
+                assertEquals(0, selectedGroup())
+                swipe(left = true, finish = MotionEvent.ACTION_CANCEL)
+                assertEquals(0, selectedGroup())
+                swipe(left = true)
+                assertEquals(if (style == SymbolPanelStyle.Sidebar) 0 else 1, selectedGroup())
+                swipe(left = false)
+                assertEquals(0, selectedGroup())
+            }
+            assertTrue("Dragging across the grid must not insert a symbol", actions.isEmpty())
         } finally {
             pref.setValue(previous)
             controller.pause().stop().destroy()

@@ -20,6 +20,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -67,6 +68,7 @@ import org.fcitx.fcitx5.android.utils.rippleDrawable
 import java.util.Locale
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
+import kotlin.math.abs
 
 /**
  * 键盘区内的符号、表情和颜文字浏览器。三种风格共享目录、按键、最近记录与上屏逻辑。
@@ -97,6 +99,7 @@ class SymbolPanelUi(
         const val TAB_PADDING_H_DP = 12
 
         const val GRID_ITEM_HEIGHT_DP = 40
+        const val GROUP_SWIPE_THRESHOLD_DP = 32
         const val SWAN_ITEM_HEIGHT_DP = 44
         const val SWAN_ACTION_WIDTH_DP = 48
         const val SWAN_ACTION_HEIGHT_DP = 44
@@ -122,6 +125,7 @@ class SymbolPanelUi(
     }
 
     private val stylePref = AppPrefs.getInstance().symbols.symbolPanelStyle
+    private val longPressDelay = AppPrefs.getInstance().keyboard.longPressDelay
     private val utilityKeyUpdates = mutableListOf<() -> Unit>()
     private val iconThemeChangeListener = IconThemeManager.OnIconThemeChangeListener {
         refreshThemedIcons()
@@ -284,8 +288,7 @@ class SymbolPanelUi(
             keyView.mainText.setFontTypeFace("key_main_font")
             keyView.setOnClickListener { pick() }
             if (!popups) return
-            // 面板靠滚动翻页，不用滑动切页手势；但长按弹出的浮层要靠 Move/Up 驱动，
-            // 接线方式与标准键盘的 KeyDef.Popup.Keyboard 分支一致。
+            // 网格处理滚动和分组切换。按键的 Move/Up 用于长按浮层选中，沿用普通键盘的接线。
             keyView.swipeEnabled = true
             keyView.onGestureListener = OnGestureListener { view, event ->
                 view as KeyView
@@ -553,6 +556,57 @@ class SymbolPanelUi(
             adapter = items
             itemAnimator = null
             overScrollMode = View.OVER_SCROLL_NEVER
+            if (items === gridAdapter &&
+                (style == SymbolPanelStyle.BottomBar || style == SymbolPanelStyle.Swan)
+            ) {
+                addOnItemTouchListener(GroupSwipeListener())
+            }
+        }
+    }
+
+    /** Take over a horizontal swipe before a key can commit, leaving vertical scrolls and holds intact. */
+    private inner class GroupSwipeListener : RecyclerView.SimpleOnItemTouchListener() {
+        private val threshold = ctx.dp(GROUP_SWIPE_THRESHOLD_DP)
+        private var downX = 0f
+        private var downY = 0f
+        private var tracking = false
+
+        private fun isHorizontalSwipe(event: MotionEvent): Boolean {
+            val horizontal = abs(event.x - downX)
+            return horizontal >= threshold && horizontal > 2 * abs(event.y - downY)
+        }
+
+        override fun onInterceptTouchEvent(rv: RecyclerView, event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    tracking = rv.scrollState == RecyclerView.SCROLL_STATE_IDLE
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking) return false
+                    if (rv.scrollState != RecyclerView.SCROLL_STATE_IDLE ||
+                        event.eventTime - event.downTime >= longPressDelay.getValue()
+                    ) {
+                        tracking = false
+                    }
+                    return tracking && isHorizontalSwipe(event)
+                }
+                else -> tracking = false
+            }
+            return false
+        }
+
+        override fun onTouchEvent(rv: RecyclerView, event: MotionEvent) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_UP -> {
+                    if (tracking && event.flags and MotionEvent.FLAG_CANCELED == 0 && isHorizontalSwipe(event)) {
+                        selectGroup(selectedIndex + if (event.x < downX) 1 else -1)
+                    }
+                    tracking = false
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tracking = false
+            }
         }
     }
 
