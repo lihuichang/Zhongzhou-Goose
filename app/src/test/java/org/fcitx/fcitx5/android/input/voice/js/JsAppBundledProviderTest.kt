@@ -26,9 +26,11 @@ class JsAppBundledProviderTest {
         val spec = JsVoiceProviders.builtInSpecOf("js:youdao-free-translate")!!
         assertTrue(spec.builtIn)
         assertFalse(spec.hasVoice)
-        assertEquals("1.0.0", spec.version)
-        assertEquals(setOf("aidemo.youdao.com"), spec.hosts)
+        assertEquals("有道翻译（网页版）", spec.label)
+        assertEquals("1.1.0", spec.version)
+        assertEquals(setOf("fanyi.youdao.com", "dict.youdao.com"), spec.hosts)
         assertEquals("youdao_translate", spec.apps.single().id)
+        assertEquals("有道翻译（网页版）", spec.apps.single().label)
         assertEquals("youdao-free-translate.js", spec.originName)
         assertEquals(
             "bundled/js-apps/youdao-free-translate.js",

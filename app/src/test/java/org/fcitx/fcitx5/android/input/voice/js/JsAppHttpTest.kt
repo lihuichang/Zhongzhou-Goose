@@ -129,6 +129,78 @@ class JsAppHttpTest {
         } finally { server.shutdown() }
     }
 
+    @Test fun sessionCookiesAreOptInScopedAndNotExposedToScripts() = runBlocking {
+        val (server, client) = tlsServer()
+        val cookies = JsAppSessionCookies()
+        fun request(url: String, enabled: Boolean) = buildJsonObject {
+            put("url", url)
+            if (enabled) put("sessionCookies", true)
+        }
+        try {
+            val endpoint = server.url("/").newBuilder().host("localhost").build().toString()
+            val otherHost = server.url("/").newBuilder().host("127.0.0.1").build().toString()
+            val http = JsAppHttp({ it.toHttpUrl() }, { null }, client, cookies)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok")
+                .addHeader("Set-Cookie", "token=private-session; Path=/; Secure; HttpOnly"))
+            val first = http.request(request(endpoint, true))
+            assertFalse(first.contains("private-session"))
+            assertFalse(first.contains("Set-Cookie", ignoreCase = true))
+            assertNull(server.takeRequest().getHeader("Cookie"))
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok"))
+            http.request(request(endpoint, false))
+            assertNull(server.takeRequest().getHeader("Cookie"))
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok"))
+            // A second transport in the same App session reuses the jar.
+            JsAppHttp({ it.toHttpUrl() }, { null }, client, cookies).request(request(endpoint, true))
+            assertEquals("token=private-session", server.takeRequest().getHeader("Cookie"))
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok"))
+            http.request(request(otherHost, true))
+            assertNull(server.takeRequest().getHeader("Cookie"))
+
+            cookies.close()
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok")
+                .addHeader("Set-Cookie", "token=after-close; Path=/; Secure"))
+            http.request(request(endpoint, true))
+            assertNull(server.takeRequest().getHeader("Cookie"))
+            assertTrue(cookies.loadForRequest(endpoint.toHttpUrl()).isEmpty())
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("ok"))
+            JsAppHttp({ it.toHttpUrl() }, { null }, client, JsAppSessionCookies())
+                .request(request(endpoint, true))
+            assertNull(server.takeRequest().getHeader("Cookie"))
+        } finally {
+            cookies.close()
+            server.shutdown()
+        }
+    }
+
+    @Test fun cookieSessionMustBeAvailableAndOptionMustBeBoolean() = runBlocking {
+        val http = JsAppHttp({ it.toHttpUrl() }, { null })
+        assertTrue(runCatching { http.request(buildJsonObject {
+            put("url", "https://example.com/"); put("sessionCookies", true)
+        }) }.isFailure)
+        assertTrue(runCatching { http.request(buildJsonObject {
+            put("url", "https://example.com/"); put("sessionCookies", "invalid")
+        }) }.isFailure)
+    }
+
+    @Test fun sessionCookiesFollowDomainPathAndLifetimeRules() {
+        val cookies = JsAppSessionCookies()
+        val source = "https://fanyi.youdao.com/".toHttpUrl()
+        val shared = Cookie.parse(source, "session=anonymous; Domain=.youdao.com; Path=/; Secure")!!
+        val narrow = Cookie.parse(source, "pathCookie=x; Domain=.youdao.com; Path=/webtranslate; Secure")!!
+        cookies.saveFromResponse(source, listOf(shared, narrow))
+        val target = "https://dict.youdao.com/webtranslate/key".toHttpUrl()
+        assertEquals(listOf("pathCookie", "session"), cookies.loadForRequest(target).map { it.name })
+        assertTrue(cookies.loadForRequest("https://unrelated.example/".toHttpUrl()).isEmpty())
+        cookies.close()
+        cookies.saveFromResponse(source, listOf(shared))
+        assertTrue(cookies.loadForRequest(target).isEmpty())
+    }
+
     @Test fun cancellingSessionCancelsTheInFlightHttpCall() = runBlocking {
         val (server, client) = tlsServer()
         val cancelled = CompletableDeferred<Unit>()

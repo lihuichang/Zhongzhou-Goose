@@ -11,13 +11,48 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** Cookies are opt-in, bounded and scoped to one active App session. */
+internal class JsAppSessionCookies : CookieJar {
+    private val stored = LinkedHashMap<Triple<String, String, String>, Cookie>()
+    private var closed = false
+
+    @Synchronized
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (closed) return
+        val now = System.currentTimeMillis()
+        stored.entries.removeAll { it.value.expiresAt <= now }
+        for (cookie in cookies) {
+            val key = Triple(cookie.name, cookie.domain, cookie.path)
+            stored.remove(key)
+            if (cookie.expiresAt > now && cookie.toString().length <= 4096) stored[key] = cookie
+        }
+        while (stored.size > 64) stored.remove(stored.keys.first())
+    }
+
+    @Synchronized
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        if (closed) return emptyList()
+        val now = System.currentTimeMillis()
+        stored.entries.removeAll { it.value.expiresAt <= now }
+        return stored.values.filter { it.matches(url) }.sortedByDescending { it.path.length }
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
+        stored.clear()
+    }
+}
+
 /** One bounded request, with native credential injection and no redirects. */
 internal class JsAppHttp(
     private val checkUrl: (String) -> HttpUrl,
     private val secret: (String) -> String?,
     client: OkHttpClient = CLIENT,
+    private val sessionCookies: JsAppSessionCookies? = null,
 ) {
     private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private val sessionClient = sessionCookies?.let { this.client.newBuilder().cookieJar(it).build() }
     suspend fun request(options: JsonObject): String {
         val url = options.text("url")
         require(url.startsWith("https://", ignoreCase = true)) { "HTTPS is required" }
@@ -27,6 +62,12 @@ internal class JsAppHttp(
         require(timeout in 1..60_000L) { "Invalid HTTP timeout" }
         val method = options.text("method").ifBlank { "GET" }.uppercase()
         require(method in setOf("GET", "POST", "PUT", "PATCH", "DELETE")) { "Unsupported HTTP method" }
+        val useSessionCookies = options["sessionCookies"]?.let {
+            (it as? JsonPrimitive)?.booleanOrNull ?: error("Invalid session cookie option")
+        } ?: false
+        val requestClient = if (useSessionCookies) requireNotNull(sessionClient) {
+            "Session cookies are unavailable"
+        } else client
         val body = options.text("body")
         require(body.toByteArray().size <= 1024 * 1024) { "Request body is too large" }
         val extra = options["headers"] as? JsonObject ?: JsonObject(emptyMap())
@@ -43,7 +84,7 @@ internal class JsAppHttp(
         return suspendCancellableCoroutine { continuation ->
             // Credentials may involve storage/keystore work; grants can change during it.
             check(checkUrl(url) == destination) { "Endpoint changed before sending" }
-            val call = client.newCall(request)
+            val call = requestClient.newCall(request)
             call.timeout().timeout(timeout, TimeUnit.MILLISECONDS)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

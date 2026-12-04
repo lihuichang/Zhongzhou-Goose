@@ -257,6 +257,7 @@ var foxy = {
     },
     http: {
       request: __hasHttp, post: __hasVoiceApi, supportsConfiguredEndpoints: __hasHttp,
+      sessionCookies: __hasAppApi,
       stream: __hasAppApi, cancelStream: __hasAppApi, onChunk: __hasAppApi,
       onEnd: __hasAppApi, onError: __hasAppApi
     },

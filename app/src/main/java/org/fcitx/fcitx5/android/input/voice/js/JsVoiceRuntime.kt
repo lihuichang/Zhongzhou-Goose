@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeout
 internal object JsVoiceRuntime {
     const val MEMORY_BYTES = 32L * 1024 * 1024
     const val INITIALIZATION_MS = 2_000L
+    const val APP_CALLBACK_MS = 180_000L
     const val BINARY_BYTES = 4 * 1024 * 1024
     const val RESPONSE_BYTES = 2 * 1024 * 1024
     const val WEBSOCKET_BYTES = 1024L * 1024
@@ -23,6 +24,11 @@ internal object JsVoiceRuntime {
     suspend fun initialize(js: QuickJs, source: String) = withTimeout(INITIALIZATION_MS) {
         js.evaluate<Any?>(source)
         Unit
+    }
+
+    /** Async App bindings may wait for network or host approval after initialization. */
+    fun prepareAppCallbacks(js: QuickJs) {
+        js.evaluationTimeoutMillis = APP_CALLBACK_MS
     }
 
 }

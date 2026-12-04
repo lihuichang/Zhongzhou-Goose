@@ -157,6 +157,7 @@ internal object JsApps {
         /** 同一引擎上的 JS 调用必须串行：对话框事件与 WebSocket 回调都从这里过。 */
         private val jsLock = Mutex()
         private val hostApprovals = JsHostApprovalCoordinator(scope)
+        private val httpCookies = JsAppSessionCookies()
 
         /**
          * App 会话的 WebSocket 传输。授权沿用 endpoint policy：connect 是同步的，没法在里边弹授权框，
@@ -288,7 +289,7 @@ internal object JsApps {
                     }, secret = { key ->
                         require(fields.any { it.key == key && it.isSecret }) { "Undeclared credential" }
                         JsVoiceSettingsStore.secret(spec.id, key)
-                    }).request(options)
+                    }, sessionCookies = httpCookies).request(options)
                 }
                 engine.function("__n_appHttpStream") { args ->
                     requirePermission("network.request")
@@ -331,6 +332,7 @@ internal object JsApps {
                 fields = JsVoiceFields.parse(engine.evaluate("__describe(" + JsonPrimitive(locale) + ")"))
                 settings = JsVoiceFields.currentValues(fields, JsVoiceSettingsStore.values(spec.id))
                 configuredSecrets = fields.filter { it.isSecret && JsVoiceSettingsStore.hasSecret(spec.id, it.key) }.map { it.key }
+                JsVoiceRuntime.prepareAppCallbacks(engine)
             }
             scope.launch { consumeWebSocket() }
         }
@@ -352,7 +354,7 @@ internal object JsApps {
             },
             name = name,
             argJson = context.toString(),
-            timeoutMs = 180_000,
+            timeoutMs = JsVoiceRuntime.APP_CALLBACK_MS,
             cleanupEvaluate = { code ->
                 jsLock.withLock {
                     if (js !== engine || closed) null
@@ -508,6 +510,7 @@ internal object JsApps {
         }
         fun invalidateSource() {
             synchronized(this) { sourceCurrent = false }
+            httpCookies.close()
             scope.cancel()
             // Keep editor ownership intact until close restores any temporary composition.
             mainHandler.post {
@@ -528,6 +531,7 @@ internal object JsApps {
             ws.closeAll()
             wsEvents.close()
             streams.closeAll()
+            httpCookies.close()
             scope.cancel()
             val engine = js
             js = null

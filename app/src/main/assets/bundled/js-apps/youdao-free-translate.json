@@ -1,13 +1,13 @@
 {
   "id": "youdao-free-translate",
-  "name": "有道翻译",
-  "version": "1.0.0",
-  "hosts": ["aidemo.youdao.com"],
+  "name": "有道翻译（网页版）",
+  "version": "1.1.0",
+  "hosts": ["fanyi.youdao.com", "dict.youdao.com"],
   "features": [],
   "apps": [
     {
       "id": "youdao_translate",
-      "label": "有道翻译",
+      "label": "有道翻译（网页版）",
       "permissions": [
         "editor.read_selection",
         "editor.composition",
