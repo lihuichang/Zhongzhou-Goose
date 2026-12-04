@@ -168,4 +168,6 @@
     <string name="keep_alive_notification_capture">抓取并同步</string>
     <string name="manual_capture_empty">当前系统剪贴板为空或不可读</string>
     <string name="manual_capture_success">已读取系统剪贴板并加入同步队列</string>
+    <string name="update_show_all_assets">显示其余 %1$d 个 APK</string>
+    <string name="update_show_matching_assets">只显示本机适用的 APK</string>
 </resources>
