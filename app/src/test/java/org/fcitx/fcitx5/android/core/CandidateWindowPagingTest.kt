@@ -100,6 +100,18 @@ class CandidateWindowPagingTest {
         assertEquals(listOf(10), publishedIndexes())
     }
 
+    @Test fun slotChangeReslicesTheCurrentWindowImmediately() = runBlocking {
+        backend.setCandidateWindowSlots(4)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        assertEquals(listOf(0, 1, 2, 3), publishedIndexes())
+
+        backend.setCandidateWindowSlots(6)
+        assertEquals("新容量立刻生效，不等下一次按键", listOf(0, 1, 2, 3, 4, 5), publishedIndexes())
+
+        backend.setCandidateWindowSlots(3)
+        assertEquals(listOf(0, 1, 2), publishedIndexes())
+    }
+
     @Test fun pageKeysPassThroughWhenNotComposing() = runBlocking {
         backend.setCandidateWindowSlots(5)
         native.keys.clear()

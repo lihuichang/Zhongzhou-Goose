@@ -32,7 +32,9 @@ class CandidateUi(override val ctx: Context, theme: Theme, private val horizonta
             centerVertically()
             endOfParent()
         })
-        add(horizontalView, lParams {
+        // 占满「栏起点 → 展开按钮」之间的可用宽度：wrap_content 时 RecyclerView 会缩到内容宽，
+        // 候选少的时候 view.width 只剩内容宽度，容量估算就看不到右侧空白，窗口会被卡在 4/5。
+        add(horizontalView, lParams(0) {
             centerVertically()
             startOfParent()
             before(expandButton)

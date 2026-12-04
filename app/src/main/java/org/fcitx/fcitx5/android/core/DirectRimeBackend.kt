@@ -568,7 +568,11 @@ class DirectRimeBackend(context: Context) : InputEngine {
 
     private fun fetchWindowCandidates(generation: Long, offset: Int, limit: Int): Array<CandidateWord> =
         Native.candidates(generation, offset, limit).toList().chunked(2)
-            .map { CandidateWord("", it[0], it[1]) }
+            .mapIndexed { index, word ->
+                // 标签要和快照一致（原生回退是 (i+1)%10 + 空格）：空标签会让候选项窄一点，
+                // 同一批候选在“快照窗口 / 取数窗口”里能放下的个数就会不一样。
+                CandidateWord("${(index + 1) % 10} ", word[0], word[1])
+            }
             .toTypedArray()
 
     private companion object {
@@ -792,7 +796,29 @@ class DirectRimeBackend(context: Context) : InputEngine {
     }
     override suspend fun setCandidatePagingMode(mode: Int) { onOwner { pagingMode = mode; refreshPresentation(forceCandidates = true) } }
     override suspend fun setCandidateWindowSlots(slots: Int?) {
-        onOwner { candidateWindowSlots = slots?.coerceIn(1, 64) }
+        onOwner {
+            val next = slots?.coerceIn(1, 64)
+            if (next == candidateWindowSlots) return@onOwner
+            candidateWindowSlots = next
+            if (next != null) resizeCurrentWindow(next)
+        }
+    }
+
+    /**
+     * Owner only：可见格数变化后立即按新容量重排当前第一窗。
+     *
+     * 组字过程中每一键都会换一批候选，但“能放下几个”要等布局量完才知道；如果只把新容量留给
+     * 下一次按键，当前这一屏就会停在旧窗口（例如上一页只放得下 4 个，新一页能放 6 个却仍显示 4）。
+     */
+    private fun resizeCurrentWindow(slots: Int) {
+        val value = snapshot ?: return
+        if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return
+        val window = candidateWindow.window ?: return
+        if (window.offset != 0) return
+        candidateWindow.setSlots(slots)
+        val resized = candidateWindow.window ?: return
+        if (resized.items.size == window.items.size) return
+        publish(value, window = resized, forceCandidates = true)
     }
     private fun refreshPresentation(forceCandidates: Boolean = false) {
         // Read fresh output; never move raw input or replay a commit-bearing cached snapshot.

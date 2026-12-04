@@ -144,10 +144,16 @@ class HorizontalCandidateComponent :
     private fun visibleWindowSlots(): Int {
         val size = adapter.candidates.size
         if (size <= 0) return appliedWindowSlots
-        val visible = firstRowVisibleSlotCount(size)
-        if (visible in 1 until size) return visible
         val width = view.width
         if (width <= 0) return appliedWindowSlots
+        val widthChanged = width != measuredSlotWidth
+        measuredSlotWidth = width
+        val visible = firstRowVisibleSlotCount(size)
+        if (visible in 1 until size) {
+            // 宽度刚变过（键盘弹出动画、旋屏、分屏）时先不缩，等同一宽度下的下一次布局再确认；
+            // 否则首帧按动画中的窄宽度量出 5，就会把窗口定死在 5。
+            return if (widthChanged) max(size, appliedWindowSlots) else visible
+        }
         val divider = dividerDrawable.intrinsicWidth.coerceAtLeast(1)
         val minItem = max(layoutMinWidth, candidateItemMinWidth() + candidateItemHorizontalPadding() * 2) + divider
         if (minItem <= 0) return appliedWindowSlots
@@ -217,6 +223,8 @@ class HorizontalCandidateComponent :
     private var lastRenderedActiveIndex = Int.MIN_VALUE
     /** 最近下发的可见格数；0 表示尚未实测。 */
     private var appliedWindowSlots = 0
+    /** 上一次测量容量时的栏宽；宽度变化时先不做收缩。 */
+    private var measuredSlotWidth = 0
 
     /**
      * 最近一次真正渲染候选时所用的字体数据版本号（见 [FontProviders.fontGeneration]）。
@@ -252,6 +260,7 @@ class HorizontalCandidateComponent :
         // New input session should not inherit paged-candidate flow state from previous one.
         lastPagedData = null
         appliedWindowSlots = 0
+        measuredSlotWidth = 0
         // 新会话（含 Rime 重启、切换输入法）的 generation 必须前进：否则即使新会话的候选
         // 内容与旧会话完全一样，(offset, generation) 也会与上次相同而被去重吞掉，展开面板
         // 会继续显示旧会话分页到的那一段候选。
@@ -634,7 +643,7 @@ class HorizontalCandidateComponent :
                     layoutMinWidth = w / maxSpanCount() - dividerDrawable.intrinsicWidth
                 }
                 appliedWindowSlots = 0
-                pushWindowSlots()
+                measuredSlotWidth = 0
             }
         }.apply {
             id = R.id.candidate_view
@@ -781,7 +790,6 @@ class HorizontalCandidateComponent :
         trace("updateCandidates") {
             adapter.updateCandidates(candidates, total, activeIndex, base)
         }
-        pushWindowSlots()
         pendingEnsureVisible = Triple(candidates, total, activeIndex)
         if (generationChanged && sameWindow) refreshExpanded(view.childCount)
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
