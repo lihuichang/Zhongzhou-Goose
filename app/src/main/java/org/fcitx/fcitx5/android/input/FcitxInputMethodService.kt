@@ -1209,6 +1209,47 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         dispatchCommitText(text, cursor)
     }
 
+    /**
+     * Macro-only commit: unlike the regular [KeyAction.CommitAction] path (which fire-and-forgets
+     * the actual editor commit via an unrelated main-thread launch), this enqueues the commit on
+     * the same ordered engine queue as keys and returns that job. A macro coroutine can then
+     * [kotlinx.coroutines.joinAll] the job so a later step (e.g. a Tap LEFT) cannot overtake an
+     * earlier Text step that was still queued. Returns null when the queue is unavailable.
+     */
+    fun commitMacroText(text: String): Job? {
+        val diagnostic = org.fcitx.fcitx5.android.core.InputDiagnostics.serviceTask("macro-commit")
+        val job = fcitx.lifecycleScope.launch(
+            context = (fcitx.interactiveDispatcher ?: EmptyCoroutineContext) + (diagnostic ?: EmptyCoroutineContext),
+            start = CoroutineStart.LAZY
+        ) {
+            diagnostic?.started()
+            try {
+                fcitx.runOnReady {
+                    // commitAndReset equivalent: commit any active composition before inserting.
+                    // Runs on the engine (owner) thread like the regular CommitAction path.
+                    if (clientPreeditCached.isNotEmpty() || inputPanelCached.preedit.isNotEmpty()) {
+                        if (inputMethodEntryCached.languageCode.startsWith("zh")) select(0) else finishComposing()
+                    }
+                    reset()
+                }
+                // The actual editor commit must run on the main thread, same as the regular
+                // lifecycleScope.launch commit; hop back before touching the InputConnection.
+                withContext(Dispatchers.Main.immediate) {
+                    commitText(text)
+                }
+            } catch (e: FcitxDisconnectedException) {
+                Timber.d(e, "Dropped macro commit: connection is gone")
+            }
+        }
+        if (diagnostic != null) job.invokeOnCompletion { diagnostic.completed(it) }
+        if (jobs.trySend(job).isFailure) {
+            diagnostic?.rejected()
+            cancelUndeliveredFcitxJob(job)
+            return null
+        }
+        return job
+    }
+
     // A true InputConnection return value acknowledges the request, not that a
     // remote editor displayed it. Never replay uncertain commits into a new
     // connection: the old editor might already have sent the same text.

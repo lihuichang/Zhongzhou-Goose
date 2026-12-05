@@ -128,7 +128,14 @@ abstract class BaseKeyboard(
     private data class MacroContext(
         val execution: MacroInputController.Execution,
         val service: org.fcitx.fcitx5.android.input.FcitxInputMethodService?,
-        val editor: org.fcitx.fcitx5.android.input.EditorSessionTracker.Token?
+        val editor: org.fcitx.fcitx5.android.input.EditorSessionTracker.Token?,
+        /**
+         * Engine/editor queue jobs enqueued by the current step, in submission order. The macro
+         * coroutine joins these before advancing to the next step so a later step can never
+         * overtake an earlier one that was still queued (e.g. a Tap LEFT overtaking an earlier
+         * Text commit).
+         */
+        val pendingJobs: MutableList<kotlinx.coroutines.Job> = mutableListOf()
     )
 
     override fun onAttachedToWindow() {
@@ -3518,6 +3525,7 @@ abstract class BaseKeyboard(
                 for ((index, step) in macroAction.steps.withIndex()) {
                     execution.checkCurrent()
                     Timber.v("executeMacro: executing step %d type=%s", index, step::class.java.simpleName)
+                    macro.pendingJobs.clear()
                     when (step) {
                         is MacroStep.Down -> {
                             step.keys.forEach { keyRef ->
@@ -3532,6 +3540,7 @@ abstract class BaseKeyboard(
                                     is KeyRef.Android -> sendAndroidKeyDown(keyRef.code, macro)
                                 }
                             }
+                            awaitMacroStep(macro)
                             delay(50) // key interval
                         }
                         is MacroStep.Up -> {
@@ -3544,6 +3553,7 @@ abstract class BaseKeyboard(
                                     is KeyRef.Android -> sendAndroidKeyUp(keyRef.code, macro)
                                 }
                             }
+                            awaitMacroStep(macro)
                             delay(50) // key interval
                         }
                         is MacroStep.Tap -> {
@@ -3556,23 +3566,28 @@ abstract class BaseKeyboard(
                                     is KeyRef.Android -> sendAndroidKeyTap(keyRef.code, macro)
                                 }
                             }
+                            awaitMacroStep(macro)
                             delay(50) // key interval
                         }
                         is MacroStep.Text -> {
                             Timber.v("executeMacro: Text length=%d", step.text.length)
-                            commitText(step.text)
+                            commitText(step.text, macro)
+                            awaitMacroStep(macro)
                         }
                         is MacroStep.Edit -> {
                             Timber.v("executeMacro: Edit action=%s", step.action)
                             executeEditAction(step.action)
+                            awaitMacroStep(macro)
                         }
                         is MacroStep.AppAction -> {
                             Timber.v("executeMacro: App action id=%s", step.id)
                             executeAppAction(step.id)
+                            awaitMacroStep(macro)
                         }
                         is MacroStep.Shortcut -> {
                             Timber.v("executeMacro: Shortcut modifiers=%d key=%s", step.modifiers.size, step.key)
                             executeShortcut(step.modifiers, step.key, macro)
+                            awaitMacroStep(macro)
                         }
                         is MacroStep.LayerSwitch -> {
                             Timber.v("executeMacro: %s target=%s", step.mode, step.target)
@@ -4169,6 +4184,32 @@ abstract class BaseKeyboard(
      */
     private fun commitText(text: String) {
         keyActionListener?.onKeyAction(KeyAction.CommitAction(text), KeyActionListener.Source.Keyboard)
+    }
+
+    /**
+     * Macro-step commit: enqueues the text on the ordered engine queue (same queue keys use) and
+     * collects the returned job into [MacroContext.pendingJobs] so [awaitMacroStep] can block
+     * until the commit actually lands. This removes the race where a later Tap step was enqueued
+     * behind this commit while the regular path committed via an unrelated main-thread launch.
+     */
+    private fun commitText(text: String, macro: MacroContext) {
+        macro.service?.commitMacroText(text)?.let { macro.pendingJobs.add(it) }
+            ?: run {
+                // No ordered queue available (preview/no service): fall back to the plain path.
+                commitText(text)
+            }
+    }
+
+    /**
+     * Wait for every engine/editor queue job enqueued by the current step to finish before the
+     * macro coroutine advances. If a job the step depends on was cancelled (e.g. the editor was
+     * left), propagate it so the macro stops cleanly rather than replaying stale state.
+     */
+    private suspend fun awaitMacroStep(macro: MacroContext) {
+        val jobs = macro.pendingJobs.toList()
+        macro.pendingJobs.clear()
+        if (jobs.isEmpty()) return
+        jobs.forEach { it.join() }
     }
 
     @CallSuper
