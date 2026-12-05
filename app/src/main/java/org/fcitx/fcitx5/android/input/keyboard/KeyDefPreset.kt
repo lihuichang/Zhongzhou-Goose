@@ -57,9 +57,15 @@ class SymbolKey(
     val swipeUp: MacroAction? = null,
     val swipeDown: MacroAction? = null,
     val swipeUpLabel: String? = null,
-    val swipeDownLabel: String? = null
+    val swipeDownLabel: String? = null,
+    val swipeLeft: MacroAction? = null,
+    val swipeRight: MacroAction? = null,
+    val swipeLeftLabel: String? = null,
+    val swipeRightLabel: String? = null
 ) : KeyDef(
-    if (swipeLabel.isNullOrEmpty() && swipeUpLabel.isNullOrEmpty() && swipeDownLabel.isNullOrEmpty()) {
+    if (swipeLabel.isNullOrEmpty() && swipeUpLabel.isNullOrEmpty() && swipeDownLabel.isNullOrEmpty() &&
+        swipeLeftLabel.isNullOrEmpty() && swipeRightLabel.isNullOrEmpty()
+    ) {
         Appearance.Text(
             displayText = symbol,
             textSize = 23f,
@@ -77,6 +83,8 @@ class SymbolKey(
             displayText = symbol,
             altText = swipeUpLabel ?: if (swipeDownLabel == null) swipeLabel.orEmpty() else "",
             altText1 = swipeDownLabel,
+            altText2 = swipeLeftLabel,
+            altText3 = swipeRightLabel,
             character = symbol,
             textSize = 23f,
             percentWidth = percentWidth,
@@ -88,17 +96,20 @@ class SymbolKey(
             shadowColor = shadowColor,
             shadowColorMonet = shadowColorMonet
         ).apply {
-            directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null
+            directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null ||
+                swipeLeftLabel != null || swipeRightLabel != null
         }
     },
     buildSet {
         // In the base SymbolKey state, `symbol` is only the keycap text. Send
         // the standard period so input methods can apply their punctuation rules.
         add(Behavior.Press(KeyAction.FcitxKeyAction(DEFAULT_PERIOD_KEY)))
-        if (swipeUp != null || swipeDown != null) {
+        if (swipeUp != null || swipeDown != null || swipeLeft != null || swipeRight != null) {
             add(Behavior.Swipe(
                 upMacro = swipeUp,
                 downMacro = swipeDown,
+                leftMacro = swipeLeft,
+                rightMacro = swipeRight,
                 legacyMacro = swipe,
                 overrideDefaults = true
             ))
@@ -256,6 +267,10 @@ class LayoutSwitchKey(
     val swipeDown: MacroAction? = null,
     val swipeUpLabel: String? = null,
     val swipeDownLabel: String? = null,
+    val swipeLeft: MacroAction? = null,
+    val swipeRight: MacroAction? = null,
+    val swipeLeftLabel: String? = null,
+    val swipeRightLabel: String? = null,
     /**
      * 主题图标槽位（`?123` 用 `keys.numpad`，切符号用 `keys.symbols`）。
      *
@@ -270,6 +285,8 @@ class LayoutSwitchKey(
         displayText = displayText,
         altText = swipeUpLabel ?: if (swipeDownLabel == null) swipeLabel.orEmpty() else "",
         altText1 = swipeDownLabel,
+        altText2 = swipeLeftLabel,
+        altText3 = swipeRightLabel,
         character = displayText,
         textSize = 16f,
         textStyle = Typeface.BOLD,
@@ -284,14 +301,17 @@ class LayoutSwitchKey(
         shadowColor = shadowColor,
         shadowColorMonet = shadowColorMonet
     ).apply {
-        directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null
+        directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null ||
+            swipeLeftLabel != null || swipeRightLabel != null
     },
     buildSet {
         add(Behavior.Press(KeyAction.LayoutSwitchAction(to)))
-        if (swipeUp != null || swipeDown != null) {
+        if (swipeUp != null || swipeDown != null || swipeLeft != null || swipeRight != null) {
             add(Behavior.Swipe(
                 upMacro = swipeUp,
                 downMacro = swipeDown,
+                leftMacro = swipeLeft,
+                rightMacro = swipeRight,
                 legacyMacro = swipe,
                 overrideDefaults = true
             ))
@@ -846,10 +866,14 @@ class MacroKey(
     val altLabel: String? = null,
     val swipeUpLabel: String? = null,
     val swipeDownLabel: String? = null,
+    val swipeLeftLabel: String? = null,
+    val swipeRightLabel: String? = null,
     val longPressLabel: String? = null,
     val tap: MacroAction,
     val swipeUp: MacroAction? = null,
     val swipeDown: MacroAction? = null,
+    val swipeLeft: MacroAction? = null,
+    val swipeRight: MacroAction? = null,
     val swipe: MacroAction? = null,
     val longPress: MacroAction? = null,
     percentWidth: Float = 0.1f,
@@ -868,6 +892,8 @@ class MacroKey(
         displayText = displayText.orKeyLabel(label),
         altText = if (swipeUpLabel != null || swipeDownLabel != null) swipeUpLabel.orEmpty() else altLabel.orEmpty(),
         altText1 = swipeDownLabel,
+        altText2 = swipeLeftLabel,
+        altText3 = swipeRightLabel,
         character = character,
         textSize = 23f,
         percentWidth = percentWidth,
@@ -882,9 +908,10 @@ class MacroKey(
         shadowColorMonet = shadowColorMonet,
         keepDisplayTextCase = !displayText.isNullOrEmpty()
         ).apply {
-            directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null
+            directionalSwipeLabels = swipeUpLabel != null || swipeDownLabel != null ||
+                swipeLeftLabel != null || swipeRightLabel != null
         },
-    buildBehaviors(tap, swipeUp, swipeDown, swipe, longPress),
+    buildBehaviors(tap, swipeUp, swipeDown, swipeLeft, swipeRight, swipe, longPress),
     // Popup 候选沿用「实际显示的文本」：显式 displayText 优先，未设置时回落到标签文本，
     // 与改动前（label 即显示文本）的候选列表保持一致。
     buildPopup(popup, tap, displayText.orKeyLabel(label), longPress, longPressLabel),
@@ -964,6 +991,8 @@ class MacroKey(
             tap: MacroAction,
             swipeUp: MacroAction?,
             swipeDown: MacroAction?,
+            swipeLeft: MacroAction?,
+            swipeRight: MacroAction?,
             swipe: MacroAction?,
             longPress: MacroAction?
         ): Set<Behavior> {
@@ -973,12 +1002,18 @@ class MacroKey(
                 }
                 val executableUp = swipeUp?.takeIf { it.hasExecutableStep() }
                 val executableDown = swipeDown?.takeIf { it.hasExecutableStep() }
+                val executableLeft = swipeLeft?.takeIf { it.hasExecutableStep() }
+                val executableRight = swipeRight?.takeIf { it.hasExecutableStep() }
                 val executableLegacy = swipe?.takeIf { it.hasExecutableStep() }
-                if (executableUp != null || executableDown != null || executableLegacy != null) {
+                if (executableUp != null || executableDown != null ||
+                    executableLeft != null || executableRight != null || executableLegacy != null
+                ) {
                     add(
                         Behavior.Swipe(
                             upMacro = executableUp,
                             downMacro = executableDown,
+                            leftMacro = executableLeft,
+                            rightMacro = executableRight,
                             legacyMacro = executableLegacy,
                             overrideDefaults = executableUp != null || executableDown != null
                         )

@@ -98,7 +98,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         R.string.alt_label_side,
         "alt_label_side",
         AltLabelSide.Right,
-        enableUiOn = { altLabelOnSide.getValue() }
+        enableUiOn = { !altLabelOnSide.getValue() }
     )
 
     /**

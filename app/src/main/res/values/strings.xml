@@ -210,9 +210,9 @@
     <string name="punctuation_pos_top_center">上方居中</string>
     <string name="punctuation_pos_none">无</string>
     <string name="alt_label_on_side">副标签显示在侧边</string>
-    <string name="alt_label_side">副标签侧边位置</string>
-    <string name="alt_label_side_left">左侧</string>
-    <string name="alt_label_side_right">右侧</string>
+    <string name="alt_label_side">副标签四角分配</string>
+    <string name="alt_label_side_left">左上为上滑，左下为左滑</string>
+    <string name="alt_label_side_right">右上为上滑，右下为右滑</string>
     <string name="show_key_alt_labels">显示按键副标签</string>
     <string name="wide_key_face_icons">宽图标使用可用键宽</string>
     <string name="wide_key_face_icons_summary">布局指定的横向 SVG 按普通图标高度显示，放不下时显示键面文字。</string>
@@ -365,6 +365,8 @@
     <string name="swipe_symbol_behavior">符号划动方向（符号隐藏时）</string>
     <string name="swipe_down">下划</string>
     <string name="swipe_up">上划</string>
+    <string name="swipe_left">左划</string>
+    <string name="swipe_right">右划</string>
     <string name="swipe_auto">自动</string>
     <string name="disabled">禁用</string>
     <string name="system_default">系统默认</string>
@@ -805,6 +807,8 @@
     <string name="text_keyboard_layout_macro_swipe_event">划动事件</string>
     <string name="text_keyboard_layout_macro_swipe_up_event">上划事件</string>
     <string name="text_keyboard_layout_macro_swipe_down_event">下划事件</string>
+    <string name="text_keyboard_layout_macro_swipe_left_event">左划事件</string>
+    <string name="text_keyboard_layout_macro_swipe_right_event">右划事件</string>
     <string name="text_keyboard_layout_macro_longpress_event">长按事件</string>
     <string name="text_keyboard_layout_longpress_label">长按标签</string>
     <string name="text_keyboard_layout_longpress_label_fallback_hint">留空则在弹出菜单中使用“标签”</string>
@@ -816,6 +820,8 @@
     <string name="text_keyboard_layout_swipe_label">划动标签</string>
     <string name="text_keyboard_layout_swipe_up_label">上划标签</string>
     <string name="text_keyboard_layout_swipe_down_label">下划标签</string>
+    <string name="text_keyboard_layout_swipe_left_label">左划标签</string>
+    <string name="text_keyboard_layout_swipe_right_label">右划标签</string>
     <string name="text_keyboard_layout_space_label">空格键标签</string>
     <string name="text_keyboard_layout_space_label_hint">留空时自动显示当前方案名（或中英状态）。</string>
     <string name="text_keyboard_layout_space_swipe_hint">仅在关闭「划动空格键以移动光标」后生效；开启时划动空格键用于移动光标。</string>

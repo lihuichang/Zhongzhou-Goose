@@ -235,7 +235,11 @@ open class KeyDef(
              * usual Shift behaviour is preserved.
              */
             val keepDisplayTextCase: Boolean = false,
-            val altText1: String? = null
+            val altText1: String? = null,
+            /** Left-swipe label (new). */
+            val altText2: String? = null,
+            /** Right-swipe label (new). */
+            val altText3: String? = null
         ) : Text(
             displayText,
             textSize,
@@ -308,7 +312,11 @@ open class KeyDef(
             backgroundColorMonet: String? = null,
             shadowColor: Int? = null,
             shadowColorMonet: String? = null,
-            val altText1: String? = null
+            val altText1: String? = null,
+            /** Left-swipe label (new). */
+            val altText2: String? = null,
+            /** Right-swipe label (new). */
+            val altText3: String? = null
         ) : Appearance(
             percentWidth,
             variant,
@@ -392,6 +400,10 @@ open class KeyDef(
             val upMacro: KeyAction? = null,
             /** Explicit physical down-swipe macro. */
             val downMacro: KeyAction? = null,
+            /** Explicit physical left-swipe macro. */
+            val leftMacro: KeyAction? = null,
+            /** Explicit physical right-swipe macro. */
+            val rightMacro: KeyAction? = null,
             /** Legacy single swipe macro kept for unmigrated layouts. */
             val legacyMacro: KeyAction? = null,
             /** Function-key direction macros ignore the global swipe direction preference. */

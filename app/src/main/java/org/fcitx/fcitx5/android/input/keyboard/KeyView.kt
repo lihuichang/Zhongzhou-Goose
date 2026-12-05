@@ -888,6 +888,12 @@ class AltTextKeyView(
         DirectionalTopBottom,
         DirectionalCorners,
         DirectionalCornersLeft,
+        /** 十字形（新）：上=顶中、下=底中、左=左中、右=右中。 */
+        DirectionalCross,
+        /** 四角形 Left（新）：左上=上、左下=左、右上=右、右下=下。 */
+        DirectionalCornersLeftOption,
+        /** 四角形 Right（新）：右上=上、左上=左、右下=右、左下=下。 */
+        DirectionalCornersRightOption,
         Hidden
     }
 
@@ -970,6 +976,50 @@ class AltTextKeyView(
         )
     }
 
+    /** 左滑副标签（新增）。十字模式贴左边垂直居中；四角模式按选项落角。 */
+    val altText2 = view(::AutoScaleTextView) {
+        isClickable = false
+        isFocusable = false
+        scaleMode = AutoScaleTextView.Mode.Proportional
+        gravity = Gravity.CENTER
+        setPadding(0, vMargin, 0, vMargin)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
+        fontKey = "key_alt_font"
+        setTypeface(typeface, Typeface.BOLD)
+        text = (def as? KeyDef.Appearance.AltText)?.altText2 ?: ""
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            resolveAltTextColor(
+                when (def.variant) {
+                    Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                    Variant.Accent -> theme.accentKeyTextColor
+                }
+            )
+        )
+    }
+
+    /** 右滑副标签（新增）。十字模式贴右边垂直居中；四角模式按选项落角。 */
+    val altText3 = view(::AutoScaleTextView) {
+        isClickable = false
+        isFocusable = false
+        scaleMode = AutoScaleTextView.Mode.Proportional
+        gravity = Gravity.CENTER
+        setPadding(0, vMargin, 0, vMargin)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
+        fontKey = "key_alt_font"
+        setTypeface(typeface, Typeface.BOLD)
+        text = (def as? KeyDef.Appearance.AltText)?.altText3 ?: ""
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            resolveAltTextColor(
+                when (def.variant) {
+                    Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                    Variant.Accent -> theme.accentKeyTextColor
+                }
+            )
+        )
+    }
+
     private fun applyCornerAltTextPadding(label: AutoScaleTextView) {
         // Keep the safe area in the LayoutParams margin so the glyph, not only the
         // TextView's content box, stays clear of the rounded corner.
@@ -996,6 +1046,8 @@ class AltTextKeyView(
             addView(img, 0, lParams(0, 0) { centerInParent() })
             add(altText, lParams(0, wrapContent))
             add(altText1, lParams(0, wrapContent))
+            add(altText2, lParams(wrapContent, 0))
+            add(altText3, lParams(wrapContent, 0))
         }
         applyLayout()
     }
@@ -1006,6 +1058,10 @@ class AltTextKeyView(
         altText.requestLayout()
         altText1.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
         altText1.requestLayout()
+        altText2.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
+        altText2.requestLayout()
+        altText3.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
+        altText3.requestLayout()
         lastLayoutMode = null
         lastGestureLayoutMode = null
         applyLayout()
@@ -1073,9 +1129,11 @@ class AltTextKeyView(
         hideSibling: Boolean = true
     ) = applyCornerAltTextPosition(label, atTop = false, atLeft = true, hideSibling = hideSibling)
 
-    private fun applyTopCenterAltTextPosition(label: AutoScaleTextView = altText) {
-        val hidden = if (label === altText) altText1 else altText
-        hidden.visibility = View.GONE
+    private fun applyTopCenterAltTextPosition(label: AutoScaleTextView = altText, hideSibling: Boolean = true) {
+        if (hideSibling) {
+            val hidden = if (label === altText) altText1 else altText
+            hidden.visibility = View.GONE
+        }
         label.visibility = View.VISIBLE
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             topToTop = parentId
@@ -1102,9 +1160,11 @@ class AltTextKeyView(
         label.gravity = Gravity.CENTER
     }
 
-    private fun applyBottomAltTextPosition(label: AutoScaleTextView = altText) {
-        val hidden = if (label === altText) altText1 else altText
-        hidden.visibility = View.GONE
+    private fun applyBottomAltTextPosition(label: AutoScaleTextView = altText, hideSibling: Boolean = true) {
+        if (hideSibling) {
+            val hidden = if (label === altText) altText1 else altText
+            hidden.visibility = View.GONE
+        }
         label.visibility = View.VISIBLE
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             if (ThemeManager.prefs.moveMainTextForAltLabel.getValue()) {
@@ -1250,7 +1310,189 @@ class AltTextKeyView(
         if (hasDownLabel) {
             applyCornerAltTextPosition(altText1, atTop = false, atLeft = atLeft, hideSibling = false)
         }
+        // 旧模式没有左右滑标签；先隐藏，避免残留的布局
+        altText2.visibility = View.GONE
+        altText3.visibility = View.GONE
     }
+
+    /**
+     * 十字形布局（新）：上=顶中、下=底中、左=左中、右=右中。
+     *
+     * 主字符让位：哪边空就往哪边偏（`moveMainTextForAltLabel` 开启时）。
+     * 左右标签垂直居中贴侧边。
+     */
+    private fun applyDirectionalCrossLayout() {
+        val hasUp = !altText.text.isNullOrBlank()
+        val hasDown = !altText1.text.isNullOrBlank()
+        val hasLeft = !altText2.text.isNullOrBlank()
+        val hasRight = !altText3.text.isNullOrBlank()
+
+        altText.visibility = if (hasUp) View.VISIBLE else View.GONE
+        altText1.visibility = if (hasDown) View.VISIBLE else View.GONE
+        altText2.visibility = if (hasLeft) View.VISIBLE else View.GONE
+        altText3.visibility = if (hasRight) View.VISIBLE else View.GONE
+
+        // 上标签：贴顶边水平居中（复用 TopCenter）
+        if (hasUp) applyTopCenterAltTextPosition(altText, hideSibling = false)
+        // 下标签：贴底边水平居中（复用 Bottom）
+        if (hasDown) applyBottomAltTextPosition(altText1, hideSibling = false)
+
+        // 左标签：贴左边垂直居中
+        if (hasLeft) {
+            applySideAltTextPosition(altText2, atLeft = true)
+        }
+        // 右标签：贴右边垂直居中
+        if (hasRight) {
+            applySideAltTextPosition(altText3, atLeft = false)
+        }
+
+        // 主字符让位：根据空边偏
+        applyCrossMainTextPosition(hasUp, hasDown, hasLeft, hasRight)
+    }
+
+    /**
+     * 四角形布局（新）：按 [leftOption] 分配四个标签到四个角。
+     *
+     * Left 方案：左上=上、左下=左、右上=右、右下=下
+     * Right 方案：右上=上、左上=左、右下=右、左下=下
+     */
+    private fun applyDirectionalFourCornersLayout(leftOption: Boolean) {
+        val hasUp = !altText.text.isNullOrBlank()
+        val hasDown = !altText1.text.isNullOrBlank()
+        val hasLeft = !altText2.text.isNullOrBlank()
+        val hasRight = !altText3.text.isNullOrBlank()
+
+        altText.visibility = if (hasUp) View.VISIBLE else View.GONE
+        altText1.visibility = if (hasDown) View.VISIBLE else View.GONE
+        altText2.visibility = if (hasLeft) View.VISIBLE else View.GONE
+        altText3.visibility = if (hasRight) View.VISIBLE else View.GONE
+
+        val (upAtLeft, downAtLeft, leftAtTop, rightAtTop) = if (leftOption) {
+            // Left：左上=上、左下=左、右上=右、右下=下
+            QuadCornerSpec(upAtLeft = true, downAtLeft = false, leftAtTop = false, rightAtTop = true)
+        } else {
+            // Right：右上=上、左上=左、右下=右、左下=下
+            QuadCornerSpec(upAtLeft = false, downAtLeft = true, leftAtTop = true, rightAtTop = false)
+        }
+
+        if (hasUp) applyCornerAltTextPosition(altText, atTop = true, atLeft = upAtLeft, hideSibling = false)
+        if (hasDown) applyCornerAltTextPosition(altText1, atTop = false, atLeft = downAtLeft, hideSibling = false)
+        // 左/右滑标签：四角模式下用 wrapContent 宽度，不能复用 applyCornerAltTextPosition
+        // （它的 width=0 会让标签水平撑满，与 A/B 行为一致但不适合左右标签）
+        if (hasLeft) applyCornerSideAltTextPosition(altText2, atTop = leftAtTop, atLeft = true)
+        if (hasRight) applyCornerSideAltTextPosition(altText3, atTop = rightAtTop, atLeft = false)
+
+        // 四角模式主字符保持居中（不参与让位）
+        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            centerInParent()
+            topToTop = parentId
+            topToBottom = unset
+            bottomToBottom = parentId
+            bottomToTop = unset
+            topMargin = 0
+            bottomMargin = 0
+        }
+    }
+
+    /**
+     * 四角模式下的左/右滑标签定位：wrapContent 宽度，贴到对应角。
+     */
+    private fun applyCornerSideAltTextPosition(
+        label: AutoScaleTextView,
+        atTop: Boolean,
+        atLeft: Boolean
+    ) {
+        label.visibility = View.VISIBLE
+        label.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            width = wrapContent
+            height = wrapContent
+            topToTop = if (atTop) parentId else unset
+            topToBottom = unset
+            bottomToTop = unset
+            bottomToBottom = if (atTop) unset else parentId
+            leftToLeft = if (atLeft) parentId else unset
+            rightToRight = if (atLeft) unset else parentId
+            leftMargin = if (atLeft) hMargin + cornerLabelHorizontalSafeInset else 0
+            rightMargin = if (atLeft) 0 else hMargin + cornerLabelHorizontalSafeInset
+            topMargin = if (atTop) vMargin + cornerLabelTopSafeInset else 0
+            bottomMargin = if (atTop) 0 else vMargin + dp(2)
+        }
+        applyCornerAltTextPadding(label)
+        label.gravity = (if (atLeft) Gravity.LEFT else Gravity.RIGHT) or Gravity.CENTER_VERTICAL
+    }
+
+    private data class QuadCornerSpec(
+        val upAtLeft: Boolean,
+        val downAtLeft: Boolean,
+        val leftAtTop: Boolean,
+        val rightAtTop: Boolean
+    )
+
+    /**
+     * 把副标签贴到左边或右边，垂直居中。用于十字形的左/右滑标签。
+     */
+    private fun applySideAltTextPosition(label: AutoScaleTextView, atLeft: Boolean) {
+        label.visibility = View.VISIBLE
+        label.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            width = wrapContent
+            height = 0
+            topToTop = parentId
+            topToBottom = unset
+            bottomToTop = unset
+            bottomToBottom = parentId
+            leftToLeft = if (atLeft) parentId else unset
+            rightToRight = if (atLeft) unset else parentId
+            leftMargin = if (atLeft) hMargin + cornerLabelHorizontalSafeInset else 0
+            rightMargin = if (atLeft) 0 else hMargin + cornerLabelHorizontalSafeInset
+            topMargin = vMargin
+            bottomMargin = vMargin
+        }
+        label.gravity = Gravity.CENTER
+    }
+
+    /**
+     * 十字形下主字符让位：哪边空就往哪边偏。
+     *
+     * - 上下都有 → 主字符垂直居中
+     * - 上下只有一边 → 主字符往空的一边偏
+     * - 左右同理
+     */
+    private fun applyCrossMainTextPosition(hasUp: Boolean, hasDown: Boolean, hasLeft: Boolean, hasRight: Boolean) {
+        val move = ThemeManager.prefs.moveMainTextForAltLabel.getValue()
+        if (!move) {
+            mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                centerInParent()
+                topToTop = parentId
+                topToBottom = unset
+                bottomToBottom = parentId
+                bottomToTop = unset
+                leftToLeft = parentId
+                rightToRight = parentId
+                topMargin = 0
+                bottomMargin = 0
+                leftMargin = 0
+                rightMargin = 0
+            }
+            return
+        }
+        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            // 垂直：上/下都有 → 居中；只有上 → 下移（让出顶部）；只有下 → 上移
+            topToTop = parentId
+            topToBottom = unset
+            bottomToBottom = parentId
+            bottomToTop = unset
+            // 水平：左/右都有 → 居中；只有左 → 右移；只有右 → 左移
+            leftToLeft = parentId
+            rightToRight = parentId
+            // 让位：哪边空就往哪边偏
+            topMargin = if (hasUp) vMargin + labelHeightApprox() / 2 else -vMargin
+            bottomMargin = if (hasDown) vMargin + labelHeightApprox() / 2 else -vMargin
+            leftMargin = if (hasLeft) hMargin * 2 else -hMargin
+            rightMargin = if (hasRight) hMargin * 2 else -hMargin
+        }
+    }
+
+    private fun labelHeightApprox(): Int = dp(10)
 
     private fun applyNoAltTextPosition() {
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -1284,22 +1526,17 @@ class AltTextKeyView(
             val hasDownLabel = !altText1.text.isNullOrBlank()
             if (!hasUpLabel && !hasDownLabel) return AltTextLayoutMode.Hidden
 
-            // 主题里手动开启「副标签显示在侧边」后，位置只由该设置决定，不再看键高：
-            // 上标签贴所选侧的顶角、下标签贴同侧的底角。
+            // 主题里手动开启「副标签显示在侧边」后，进入十字形（上=顶中、下=底中、
+            // 左=左中、右=右中）。该模式下左右滑标签也加入布局；`altLabelSide` 选项在
+            // 此模式下被置灰（不生效）。
             if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-                val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-                return when {
-                    hasUpLabel && hasDownLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalCornersLeft
-                        else AltTextLayoutMode.DirectionalCorners
-                    hasUpLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalUpTopLeft
-                        else AltTextLayoutMode.DirectionalUpTopRight
-                    else ->
-                        if (atLeft) AltTextLayoutMode.DirectionalDownBottomLeft
-                        else AltTextLayoutMode.DirectionalDownBottomRight
-                }
+                return AltTextLayoutMode.DirectionalCross
             }
+            // 关闭侧边：直接按 `altLabelSide` 选项进入四角形布局，不再做键高自适应退化。
+            // 这是新行为——所有键（无论有没有左右滑标签）的上下标签位置都统一按四角规则。
+            val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
+            return if (atLeft) AltTextLayoutMode.DirectionalCornersLeftOption
+            else AltTextLayoutMode.DirectionalCornersRightOption
 
             if (keyHeight <= 0) {
                 return when {
@@ -1437,6 +1674,11 @@ class AltTextKeyView(
             AltTextLayoutMode.DirectionalCorners -> applyDirectionalCornersAltTextPosition()
             AltTextLayoutMode.DirectionalCornersLeft ->
                 applyDirectionalCornersAltTextPosition(atLeft = true)
+            AltTextLayoutMode.DirectionalCross -> applyDirectionalCrossLayout()
+            AltTextLayoutMode.DirectionalCornersLeftOption ->
+                applyDirectionalFourCornersLayout(leftOption = true)
+            AltTextLayoutMode.DirectionalCornersRightOption ->
+                applyDirectionalFourCornersLayout(leftOption = false)
             AltTextLayoutMode.Hidden -> applyNoAltTextPosition()
         }
         applyIconLayerPosition(mode)
@@ -1479,7 +1721,13 @@ class AltTextKeyView(
             AltTextLayoutMode.DirectionalDownBottomLeft -> totalY > 0
             AltTextLayoutMode.DirectionalTopBottom,
             AltTextLayoutMode.DirectionalCorners,
-            AltTextLayoutMode.DirectionalCornersLeft -> when {
+            AltTextLayoutMode.DirectionalCornersLeft,
+            // 十字形与四角形：方向由标签身份决定（altText=上、altText1=下），
+            // 落哪个角/哪条边不影响动作方向。左右标签（altText2/altText3）由 X 轴投递，
+            // 不在这里判 Y。
+            AltTextLayoutMode.DirectionalCross,
+            AltTextLayoutMode.DirectionalCornersLeftOption,
+            AltTextLayoutMode.DirectionalCornersRightOption -> when {
                 totalY < 0 -> !altText.text.isNullOrBlank()
                 totalY > 0 -> !altText1.text.isNullOrBlank()
                 else -> false
@@ -1562,6 +1810,12 @@ class ImageAltTextKeyView(
         DirectionalTopBottom,
         DirectionalCorners,
         DirectionalCornersLeft,
+        /** 十字形（新）：上=顶中、下=底中、左=左中、右=右中。 */
+        DirectionalCross,
+        /** 四角形 Left（新）：左上=上、左下=左、右上=右、右下=下。 */
+        DirectionalCornersLeftOption,
+        /** 四角形 Right（新）：右上=上、左上=左、右下=右、左下=下。 */
+        DirectionalCornersRightOption,
         Hidden
     }
 
@@ -1651,6 +1905,50 @@ class ImageAltTextKeyView(
         )
     }
 
+    /** 左滑副标签（新增）。十字模式贴左边垂直居中；四角模式按选项落角。 */
+    val altText2 = view(::AutoScaleTextView) {
+        isClickable = false
+        isFocusable = false
+        scaleMode = AutoScaleTextView.Mode.Proportional
+        gravity = Gravity.CENTER
+        setPadding(0, vMargin, 0, vMargin)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
+        fontKey = "key_alt_font"
+        setTypeface(typeface, Typeface.BOLD)
+        text = (def as? KeyDef.Appearance.ImageAltText)?.altText2 ?: ""
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            resolveAltTextColor(
+                when (def.variant) {
+                    Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                    Variant.Accent -> theme.accentKeyTextColor
+                }
+            )
+        )
+    }
+
+    /** 右滑副标签（新增）。十字模式贴右边垂直居中；四角模式按选项落角。 */
+    val altText3 = view(::AutoScaleTextView) {
+        isClickable = false
+        isFocusable = false
+        scaleMode = AutoScaleTextView.Mode.Proportional
+        gravity = Gravity.CENTER
+        setPadding(0, vMargin, 0, vMargin)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
+        fontKey = "key_alt_font"
+        setTypeface(typeface, Typeface.BOLD)
+        text = (def as? KeyDef.Appearance.ImageAltText)?.altText3 ?: ""
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            resolveAltTextColor(
+                when (def.variant) {
+                    Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                    Variant.Accent -> theme.accentKeyTextColor
+                }
+            )
+        )
+    }
+
     private fun applyCornerAltTextPadding(label: AutoScaleTextView) {
         // Keep the safe area in the LayoutParams margin so the glyph, not only the
         // TextView's content box, stays clear of the rounded corner.
@@ -1676,6 +1974,8 @@ class ImageAltTextKeyView(
             add(img, lParams(wrapContent, wrapContent))
             add(altText, lParams(0, wrapContent))
             add(altText1, lParams(0, wrapContent))
+            add(altText2, lParams(wrapContent, 0))
+            add(altText3, lParams(wrapContent, 0))
         }
         reapplyIconThemeOverride()
         applyLayout()
@@ -1719,6 +2019,10 @@ class ImageAltTextKeyView(
         altText.requestLayout()
         altText1.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
         altText1.requestLayout()
+        altText2.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
+        altText2.requestLayout()
+        altText3.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
+        altText3.requestLayout()
         invalidateTextMetricsCache()
         lastLayoutMode = null
         lastGestureLayoutMode = null
@@ -1790,9 +2094,11 @@ class ImageAltTextKeyView(
         hideSibling: Boolean = true
     ) = applyCornerAltTextPosition(label, atTop = false, atLeft = true, hideSibling = hideSibling)
 
-    private fun applyTopCenterAltTextPosition(label: AutoScaleTextView = altText) {
-        val hidden = if (label === altText) altText1 else altText
-        hidden.visibility = View.GONE
+    private fun applyTopCenterAltTextPosition(label: AutoScaleTextView = altText, hideSibling: Boolean = true) {
+        if (hideSibling) {
+            val hidden = if (label === altText) altText1 else altText
+            hidden.visibility = View.GONE
+        }
         label.visibility = View.VISIBLE
         img.updateLayoutParams<ConstraintLayout.LayoutParams> {
             topToTop = parentId
@@ -1821,9 +2127,11 @@ class ImageAltTextKeyView(
         label.gravity = Gravity.CENTER
     }
 
-    private fun applyBottomAltTextPosition(label: AutoScaleTextView = altText) {
-        val hidden = if (label === altText) altText1 else altText
-        hidden.visibility = View.GONE
+    private fun applyBottomAltTextPosition(label: AutoScaleTextView = altText, hideSibling: Boolean = true) {
+        if (hideSibling) {
+            val hidden = if (label === altText) altText1 else altText
+            hidden.visibility = View.GONE
+        }
         label.visibility = View.VISIBLE
         img.updateLayoutParams<ConstraintLayout.LayoutParams> {
             if (ThemeManager.prefs.moveMainTextForAltLabel.getValue()) {
@@ -1933,6 +2241,128 @@ class ImageAltTextKeyView(
         if (hasDownLabel) {
             applyCornerAltTextPosition(altText1, atTop = false, atLeft = atLeft, hideSibling = false)
         }
+        altText2.visibility = View.GONE
+        altText3.visibility = View.GONE
+    }
+
+    /** 十字形布局（镜像 [AltTextKeyView]）：主字符让位作用在 img 上。 */
+    private fun applyDirectionalCrossLayout() {
+        val hasUp = !altText.text.isNullOrBlank()
+        val hasDown = !altText1.text.isNullOrBlank()
+        val hasLeft = !altText2.text.isNullOrBlank()
+        val hasRight = !altText3.text.isNullOrBlank()
+
+        altText.visibility = if (hasUp) View.VISIBLE else View.GONE
+        altText1.visibility = if (hasDown) View.VISIBLE else View.GONE
+        altText2.visibility = if (hasLeft) View.VISIBLE else View.GONE
+        altText3.visibility = if (hasRight) View.VISIBLE else View.GONE
+
+        if (hasUp) applyTopCenterAltTextPosition(altText, hideSibling = false)
+        if (hasDown) applyBottomAltTextPosition(altText1, hideSibling = false)
+        if (hasLeft) applySideAltTextPosition(altText2, atLeft = true)
+        if (hasRight) applySideAltTextPosition(altText3, atLeft = false)
+
+        // 主字符让位：十字模式下才作用于 img（四角模式 img 保持居中）
+        val move = ThemeManager.prefs.moveMainTextForAltLabel.getValue()
+        img.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            centerInParent()
+            topToTop = parentId
+            topToBottom = unset
+            bottomToBottom = parentId
+            bottomToTop = unset
+            leftToLeft = parentId
+            rightToRight = parentId
+            topMargin = if (move && hasUp) vMargin + dp(5) else 0
+            bottomMargin = if (move && hasDown) vMargin + dp(5) else 0
+            leftMargin = if (move && hasLeft) hMargin * 2 else 0
+            rightMargin = if (move && hasRight) hMargin * 2 else 0
+        }
+    }
+
+    /** 四角形布局（镜像 [AltTextKeyView]）。 */
+    private fun applyDirectionalFourCornersLayout(leftOption: Boolean) {
+        val hasUp = !altText.text.isNullOrBlank()
+        val hasDown = !altText1.text.isNullOrBlank()
+        val hasLeft = !altText2.text.isNullOrBlank()
+        val hasRight = !altText3.text.isNullOrBlank()
+
+        altText.visibility = if (hasUp) View.VISIBLE else View.GONE
+        altText1.visibility = if (hasDown) View.VISIBLE else View.GONE
+        altText2.visibility = if (hasLeft) View.VISIBLE else View.GONE
+        altText3.visibility = if (hasRight) View.VISIBLE else View.GONE
+
+        val (upAtLeft, downAtLeft, leftAtTop, rightAtTop) = if (leftOption) {
+            QuadCornerSpec(upAtLeft = true, downAtLeft = false, leftAtTop = false, rightAtTop = true)
+        } else {
+            QuadCornerSpec(upAtLeft = false, downAtLeft = true, leftAtTop = true, rightAtTop = false)
+        }
+
+        if (hasUp) applyCornerAltTextPosition(altText, atTop = true, atLeft = upAtLeft, hideSibling = false)
+        if (hasDown) applyCornerAltTextPosition(altText1, atTop = false, atLeft = downAtLeft, hideSibling = false)
+        // 左/右滑标签：四角模式下用 wrapContent 宽度，不能复用 applyCornerAltTextPosition
+        if (hasLeft) applyCornerSideAltTextPosition(altText2, atTop = leftAtTop, atLeft = true)
+        if (hasRight) applyCornerSideAltTextPosition(altText3, atTop = rightAtTop, atLeft = false)
+
+        img.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            centerInParent()
+            topToTop = parentId
+            topToBottom = unset
+            bottomToBottom = parentId
+            bottomToTop = unset
+            topMargin = 0
+            bottomMargin = 0
+        }
+    }
+
+    private data class QuadCornerSpec(
+        val upAtLeft: Boolean,
+        val downAtLeft: Boolean,
+        val leftAtTop: Boolean,
+        val rightAtTop: Boolean
+    )
+
+    /** 四角模式下的左/右滑标签定位（镜像 [AltTextKeyView]）。 */
+    private fun applyCornerSideAltTextPosition(
+        label: AutoScaleTextView,
+        atTop: Boolean,
+        atLeft: Boolean
+    ) {
+        label.visibility = View.VISIBLE
+        label.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            width = wrapContent
+            height = wrapContent
+            topToTop = if (atTop) parentId else unset
+            topToBottom = unset
+            bottomToTop = unset
+            bottomToBottom = if (atTop) unset else parentId
+            leftToLeft = if (atLeft) parentId else unset
+            rightToRight = if (atLeft) unset else parentId
+            leftMargin = if (atLeft) hMargin + cornerLabelHorizontalSafeInset else 0
+            rightMargin = if (atLeft) 0 else hMargin + cornerLabelHorizontalSafeInset
+            topMargin = if (atTop) vMargin + cornerLabelTopSafeInset else 0
+            bottomMargin = if (atTop) 0 else vMargin + dp(2)
+        }
+        applyCornerAltTextPadding(label)
+        label.gravity = (if (atLeft) Gravity.LEFT else Gravity.RIGHT) or Gravity.CENTER_VERTICAL
+    }
+
+    private fun applySideAltTextPosition(label: AutoScaleTextView, atLeft: Boolean) {
+        label.visibility = View.VISIBLE
+        label.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            width = wrapContent
+            height = 0
+            topToTop = parentId
+            topToBottom = unset
+            bottomToTop = unset
+            bottomToBottom = parentId
+            leftToLeft = if (atLeft) parentId else unset
+            rightToRight = if (atLeft) unset else parentId
+            leftMargin = if (atLeft) hMargin + cornerLabelHorizontalSafeInset else 0
+            rightMargin = if (atLeft) 0 else hMargin + cornerLabelHorizontalSafeInset
+            topMargin = vMargin
+            bottomMargin = vMargin
+        }
+        label.gravity = Gravity.CENTER
     }
 
     private fun applyNoAltTextPosition() {
@@ -1966,22 +2396,17 @@ class ImageAltTextKeyView(
             val hasDownLabel = !altText1.text.isNullOrBlank()
             if (!hasUpLabel && !hasDownLabel) return AltTextLayoutMode.Hidden
 
-            // 主题里手动开启「副标签显示在侧边」后，位置只由该设置决定，不再看键高：
-            // 上标签贴所选侧的顶角、下标签贴同侧的底角。
+            // 主题里手动开启「副标签显示在侧边」后，进入十字形（上=顶中、下=底中、
+            // 左=左中、右=右中）。该模式下左右滑标签也加入布局；`altLabelSide` 选项在
+            // 此模式下被置灰（不生效）。
             if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-                val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-                return when {
-                    hasUpLabel && hasDownLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalCornersLeft
-                        else AltTextLayoutMode.DirectionalCorners
-                    hasUpLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalUpTopLeft
-                        else AltTextLayoutMode.DirectionalUpTopRight
-                    else ->
-                        if (atLeft) AltTextLayoutMode.DirectionalDownBottomLeft
-                        else AltTextLayoutMode.DirectionalDownBottomRight
-                }
+                return AltTextLayoutMode.DirectionalCross
             }
+            // 关闭侧边：直接按 `altLabelSide` 选项进入四角形布局，不再做键高自适应退化。
+            // 这是新行为——所有键（无论有没有左右滑标签）的上下标签位置都统一按四角规则。
+            val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
+            return if (atLeft) AltTextLayoutMode.DirectionalCornersLeftOption
+            else AltTextLayoutMode.DirectionalCornersRightOption
 
             fun normalizedMainHeight(): Float {
                 val measuredIconHeight = img.measuredHeight.takeIf { it > 0 } ?: 0
@@ -2160,6 +2585,11 @@ class ImageAltTextKeyView(
             AltTextLayoutMode.DirectionalCorners -> applyDirectionalCornersAltTextPosition()
             AltTextLayoutMode.DirectionalCornersLeft ->
                 applyDirectionalCornersAltTextPosition(atLeft = true)
+            AltTextLayoutMode.DirectionalCross -> applyDirectionalCrossLayout()
+            AltTextLayoutMode.DirectionalCornersLeftOption ->
+                applyDirectionalFourCornersLayout(leftOption = true)
+            AltTextLayoutMode.DirectionalCornersRightOption ->
+                applyDirectionalFourCornersLayout(leftOption = false)
             AltTextLayoutMode.Hidden -> applyNoAltTextPosition()
         }
         return true
@@ -2189,7 +2619,13 @@ class ImageAltTextKeyView(
             AltTextLayoutMode.DirectionalDownBottomLeft -> totalY > 0
             AltTextLayoutMode.DirectionalTopBottom,
             AltTextLayoutMode.DirectionalCorners,
-            AltTextLayoutMode.DirectionalCornersLeft -> when {
+            AltTextLayoutMode.DirectionalCornersLeft,
+            // 十字形与四角形：方向由标签身份决定（altText=上、altText1=下），
+            // 落哪个角/哪条边不影响动作方向。左右标签（altText2/altText3）由 X 轴投递，
+            // 不在这里判 Y。
+            AltTextLayoutMode.DirectionalCross,
+            AltTextLayoutMode.DirectionalCornersLeftOption,
+            AltTextLayoutMode.DirectionalCornersRightOption -> when {
                 totalY < 0 -> !altText.text.isNullOrBlank()
                 totalY > 0 -> !altText1.text.isNullOrBlank()
                 else -> false

@@ -2899,7 +2899,10 @@ abstract class BaseKeyboard(
                 }
                 is KeyDef.Behavior.Swipe -> {
                     view.swipeEnabled = true
-                    view.swipeThresholdX = disabledSwipeThreshold
+                    // 仅当该键显式配置了左/右滑宏时才启用 X 轴手势；否则维持禁用，
+                    // 避免干扰退格连续删除、空格键光标移动等既有 X 轴路径。
+                    val hasHorizontalSwipe = it.leftMacro != null || it.rightMacro != null
+                    view.swipeThresholdX = if (hasHorizontalSwipe) inputSwipeThreshold else disabledSwipeThreshold
                     view.swipeThresholdY = inputSwipeThreshold
                     val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
                     view.onGestureListener = OnGestureListener { currentView, event ->
@@ -2909,14 +2912,29 @@ abstract class BaseKeyboard(
                         val innerConsumed = oldOnGestureListener.onGesture(currentView, event)
                         val swipeConsumed = when (event.type) {
                             GestureType.Up -> {
-                                val action = selectSwipeAction(currentView, event.totalY, it)
-                                if (!event.consumed && action != null) {
-                                    // 该入口只产生上滑/下滑动作（按 totalY 判定），
-                                    // 单键行为同样消费粘滞组合；左右滑动不走这里。
-                                    onStickyConsumableAction(action)
-                                    true
-                                } else {
-                                    false
+                                // 按总位移绝对值判定本次主方向，避免 X/Y 都超阈值时
+                                // 同时触发两组动作。
+                                val absX = kotlin.math.abs(event.totalX)
+                                val absY = kotlin.math.abs(event.totalY)
+                                when {
+                                    hasHorizontalSwipe && absX > absY -> {
+                                        val action = selectHorizontalSwipeAction(event.totalX, it)
+                                        if (!event.consumed && action != null) {
+                                            onStickyConsumableAction(action)
+                                            true
+                                        } else false
+                                    }
+                                    else -> {
+                                        val action = selectSwipeAction(currentView, event.totalY, it)
+                                        if (!event.consumed && action != null) {
+                                            // 该入口产生上滑/下滑动作（按 totalY 判定），
+                                            // 单键行为同样消费粘滞组合。
+                                            onStickyConsumableAction(action)
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
                                 }
                             }
                             else -> false
@@ -3451,6 +3469,19 @@ abstract class BaseKeyboard(
         selectPhysicalSwipeMacro(totalY, behavior)?.let { return it }
         if (!shouldTriggerSymbolBySwipe(view, totalY)) return null
         return behavior.action ?: behavior.downAction ?: behavior.legacyMacro
+    }
+
+    /**
+     * 左/右滑宏的物理方向选择。左右滑不受 `swipeSymbolDirection` 影响（它是上下方向的
+     * 全局偏好），也没有 legacy/alt 回退——只在键显式配置了 [KeyDef.Behavior.Swipe.leftMacro]
+     * 或 [KeyDef.Behavior.Swipe.rightMacro] 时才命中。
+     */
+    private fun selectHorizontalSwipeAction(
+        totalX: Int,
+        behavior: KeyDef.Behavior.Swipe
+    ): KeyAction? {
+        if (totalX == 0) return null
+        return if (totalX < 0) behavior.leftMacro else behavior.rightMacro
     }
 
     private fun shouldTriggerSymbolBySwipe(view: View, totalY: Int): Boolean {

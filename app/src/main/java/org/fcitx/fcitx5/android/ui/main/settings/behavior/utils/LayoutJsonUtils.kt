@@ -158,6 +158,8 @@ object LayoutJsonUtils {
         "swipeLabel",
         "swipeUpLabel",
         "swipeDownLabel",
+        "swipeLeftLabel",
+        "swipeRightLabel",
         "sym",
         "weight",
         "rowHeightPercent",
@@ -170,6 +172,8 @@ object LayoutJsonUtils {
         "tap",
         "swipeUp",
         "swipeDown",
+        "swipeLeft",
+        "swipeRight",
         "swipe",
         "longPress",
         "composeOverride",
@@ -425,6 +429,8 @@ object LayoutJsonUtils {
             swipeLabel = obj["swipeLabel"]?.jsonPrimitive?.contentOrNull,
             swipeUpLabel = obj["swipeUpLabel"]?.jsonPrimitive?.contentOrNull,
             swipeDownLabel = obj["swipeDownLabel"]?.jsonPrimitive?.contentOrNull,
+            swipeLeftLabel = obj["swipeLeftLabel"]?.jsonPrimitive?.contentOrNull,
+            swipeRightLabel = obj["swipeRightLabel"]?.jsonPrimitive?.contentOrNull,
             sym = obj["sym"]?.jsonPrimitive?.contentOrNull?.let { resolveKeysym(it) },
             weight = parseOptionalFloat(obj["weight"]),
             rowHeightPercent = parseOptionalFloat(obj["rowHeightPercent"]),
@@ -446,6 +452,8 @@ object LayoutJsonUtils {
             tap = obj["tap"]?.jsonObject?.let { parseMacroAction(it) },
             swipeUp = obj["swipeUp"]?.jsonObject?.let { parseMacroAction(it) },
             swipeDown = obj["swipeDown"]?.jsonObject?.let { parseMacroAction(it) },
+            swipeLeft = obj["swipeLeft"]?.jsonObject?.let { parseMacroAction(it) },
+            swipeRight = obj["swipeRight"]?.jsonObject?.let { parseMacroAction(it) },
             swipe = obj["swipe"]?.jsonObject?.let { parseMacroAction(it) },
             longPress = obj["longPress"]?.jsonObject?.let { parseMacroAction(it) },
             independentColor = independentColor,
@@ -917,6 +925,8 @@ object LayoutJsonUtils {
         val swipeLabel: String? = null,  // 旧版非 Macro 划动提示
          val swipeUpLabel: String? = null,
          val swipeDownLabel: String? = null,
+         val swipeLeftLabel: String? = null,
+         val swipeRightLabel: String? = null,
         val sym: Int? = null,  // NumPadKey 使用（Fcitx keysym）
         val weight: Float? = null,
         val textColor: Int? = null,
@@ -935,6 +945,8 @@ object LayoutJsonUtils {
         val tap: MacroAction? = null,  // MacroKey 使用
         val swipeUp: MacroAction? = null,
          val swipeDown: MacroAction? = null,
+         val swipeLeft: MacroAction? = null,
+         val swipeRight: MacroAction? = null,
          val swipe: MacroAction? = null,  // 旧版单一划动宏
         val longPress: MacroAction? = null,  // MacroKey 使用
         val independentColor: Boolean? = null,
@@ -966,31 +978,41 @@ object LayoutJsonUtils {
         when (keyDef) {
             is CapsKey -> putDirectionalSwipeFields(
                 json, keyDef.swipeLabel, keyDef.swipeUpLabel, keyDef.swipeDownLabel,
-                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = null, rightLabel = null, leftMacro = null, rightMacro = null
             )
             is LayoutSwitchKey -> putDirectionalSwipeFields(
                 json, keyDef.swipeLabel, keyDef.swipeUpLabel, keyDef.swipeDownLabel,
-                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = keyDef.swipeLeftLabel, rightLabel = keyDef.swipeRightLabel,
+                leftMacro = keyDef.swipeLeft, rightMacro = keyDef.swipeRight
             )
             is SymbolKey -> putDirectionalSwipeFields(
                 json, keyDef.swipeLabel, keyDef.swipeUpLabel, keyDef.swipeDownLabel,
-                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = keyDef.swipeLeftLabel, rightLabel = keyDef.swipeRightLabel,
+                leftMacro = keyDef.swipeLeft, rightMacro = keyDef.swipeRight
             )
             is ReturnKey -> putDirectionalSwipeFields(
                 json, keyDef.swipeLabel, keyDef.swipeUpLabel, keyDef.swipeDownLabel,
-                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = null, rightLabel = null, leftMacro = null, rightMacro = null
             )
             is BackspaceKey -> putDirectionalSwipeFields(
                 json, keyDef.swipeLabel, keyDef.swipeUpLabel, keyDef.swipeDownLabel,
-                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipe, keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = null, rightLabel = null, leftMacro = null, rightMacro = null
             )
             is MacroKey -> putDirectionalSwipeFields(
                 json, null, keyDef.swipeUpLabel, keyDef.swipeDownLabel, keyDef.swipe,
-                keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = keyDef.swipeLeftLabel, rightLabel = keyDef.swipeRightLabel,
+                leftMacro = keyDef.swipeLeft, rightMacro = keyDef.swipeRight
             )
             is StickyModifierKey -> putDirectionalSwipeFields(
                 json, null, keyDef.swipeUpLabel, keyDef.swipeDownLabel, null,
-                keyDef.swipeUp, keyDef.swipeDown
+                keyDef.swipeUp, keyDef.swipeDown,
+                leftLabel = null, rightLabel = null, leftMacro = null, rightMacro = null
             )
             else -> Unit
         }
@@ -1002,17 +1024,25 @@ object LayoutJsonUtils {
         downLabel: String?,
         legacyMacro: MacroAction?,
         upMacro: MacroAction?,
-        downMacro: MacroAction?
+        downMacro: MacroAction?,
+        leftLabel: String?,
+        rightLabel: String?,
+        leftMacro: MacroAction?,
+        rightMacro: MacroAction?
     ) {
         if (upLabel != null || downLabel != null) json.remove("swipeLabel")
         if (upMacro != null || downMacro != null) json.remove("swipe")
         upLabel?.let { json["swipeUpLabel"] = it }
         downLabel?.let { json["swipeDownLabel"] = it }
+        leftLabel?.let { json["swipeLeftLabel"] = it }
+        rightLabel?.let { json["swipeRightLabel"] = it }
         if (upLabel == null && downLabel == null) {
             legacyLabel?.let { json["swipeLabel"] = it }
         }
         upMacro?.let { json["swipeUp"] = macroActionToJson(it) }
         downMacro?.let { json["swipeDown"] = macroActionToJson(it) }
+        leftMacro?.let { json["swipeLeft"] = macroActionToJson(it) }
+        rightMacro?.let { json["swipeRight"] = macroActionToJson(it) }
         if (upMacro == null && downMacro == null) {
             legacyMacro?.let { json["swipe"] = macroActionToJson(it) }
         }
@@ -1329,6 +1359,10 @@ object LayoutJsonUtils {
                 swipeDown = directionalDownMacro,
                 swipeUpLabel = directionalUpLabel,
                 swipeDownLabel = directionalDownLabel,
+                swipeLeft = key.swipeLeft,
+                swipeRight = key.swipeRight,
+                swipeLeftLabel = key.swipeLeftLabel,
+                swipeRightLabel = key.swipeRightLabel,
                 displayText = key.label ?: "?123",
                 to = key.subLabel ?: "",
                 swipe = directionalLegacyMacro,
@@ -1376,6 +1410,10 @@ object LayoutJsonUtils {
                 swipeDown = directionalDownMacro,
                 swipeUpLabel = directionalUpLabel,
                 swipeDownLabel = directionalDownLabel,
+                swipeLeft = key.swipeLeft,
+                swipeRight = key.swipeRight,
+                swipeLeftLabel = key.swipeLeftLabel,
+                swipeRightLabel = key.swipeRightLabel,
                 symbol = key.label ?: ".",
                 swipe = directionalLegacyMacro,
                 percentWidth = key.weight ?: 0.1f,
@@ -1501,10 +1539,14 @@ object LayoutJsonUtils {
                     character = baseLabel.ifEmpty { resolvedDisplayText ?: "" },
                     swipeUpLabel = directionalUpLabel,
                     swipeDownLabel = directionalDownLabel,
+                    swipeLeftLabel = key.swipeLeftLabel,
+                    swipeRightLabel = key.swipeRightLabel,
                     longPressLabel = key.longPressLabel,
                     tap = tap,
                     swipeUp = directionalUpMacro,
                     swipeDown = directionalDownMacro,
+                    swipeLeft = key.swipeLeft,
+                    swipeRight = key.swipeRight,
                     swipe = directionalLegacyMacro,
                     longPress = key.longPress,
                     percentWidth = key.weight ?: 0.1f,
