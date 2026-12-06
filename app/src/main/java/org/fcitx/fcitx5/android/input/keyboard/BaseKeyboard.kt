@@ -156,6 +156,30 @@ abstract class BaseKeyboard(
         super.onDetachedFromWindow()
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (!::keyRows.isInitialized) return
+        val letterKeys = keyRows.asSequence().flatMap { it.children }
+            .filterIsInstance<TextKeyView>()
+            .filter { it.visibility == View.VISIBLE && it.measuredWidth > 0 && it.measuredHeight > 0 &&
+                it.iconLayer?.isLetterIcon == true }
+            .toList()
+        val shrinkLimit = letterKeys.mapNotNull { it.iconLayer?.shrinkToFitSizePx }.minOrNull()
+        val sharedSize = shrinkLimit?.let { limit ->
+            minOf(limit, letterKeys.mapNotNull { it.iconLayer?.preferredVisibleLetterSizePx }.minOrNull() ?: limit)
+        }
+        for (key in letterKeys) {
+            if (key.iconLayer?.applySharedLetterSize(sharedSize) == true) {
+                // Re-measure the changed icon inside the already sized keycap.
+                key.forceLayout()
+                key.measure(
+                    MeasureSpec.makeMeasureSpec(key.measuredWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(key.measuredHeight, MeasureSpec.EXACTLY)
+                )
+            }
+        }
+    }
+
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         captureStatisticsLayout()
@@ -1919,6 +1943,7 @@ abstract class BaseKeyboard(
             }
         }
         onIconThemeRefreshed()
+        requestLayout()
     }
 
     /**
@@ -1993,7 +2018,7 @@ abstract class BaseKeyboard(
             is KeyDef.Appearance.ToolbarText -> ToolbarTextKeyView(context, theme, activeAppearance, horizontalGapScale)
             is KeyDef.Appearance.AltText -> AltTextKeyView(
                 context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot,
-                letterIconPair = activeDef.effectiveLetterIconPair,
+                letterIconSlots = activeDef.effectiveLetterIconSlots,
                 canWidenIconSlot = activeDef.iconSlotOverride != null
             )
             is KeyDef.Appearance.ImageAltText -> ImageAltTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
@@ -2340,7 +2365,7 @@ abstract class BaseKeyboard(
         // 合成态可能换成另一枚外观（含另一枚图标槽位）：视图只在构造时绑定图标槽位，
         // 槽位不同就必须重建，否则键面继续显示普通态的主题图标。
         val iconSlotChanged = currentView.themedIconSlot != newDef.effectiveIconSlot ||
-            currentView.themedLetterIconPair != newDef.effectiveLetterIconPair ||
+            currentView.themedLetterIconSlots != newDef.effectiveLetterIconSlots ||
             ((currentView is AltTextKeyView || currentView is IconTextKeyView) &&
                 currentView.canWidenIconSlot != (newDef.iconSlotOverride != null))
 

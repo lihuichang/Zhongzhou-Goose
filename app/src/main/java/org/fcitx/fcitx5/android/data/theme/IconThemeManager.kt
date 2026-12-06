@@ -60,7 +60,8 @@ object IconThemeManager {
         val drawable: Drawable,
         val tintWithTheme: Boolean,
         val widthPx: Int,
-        val heightPx: Int
+        val heightPx: Int,
+        val fittingLetterSizePx: Int? = null
     )
 
     fun interface OnIconThemeChangeListener {
@@ -553,23 +554,26 @@ object IconThemeManager {
 
     fun resolveKeyFaceIcon(
         slot: String?,
-        letterPair: Pair<String, String>?,
+        letterSlots: List<String>?,
         sizePx: Int,
         availableWidthPx: Int,
         inkColor: Int,
-        allowWideSlot: Boolean
+        allowWideSlot: Boolean,
+        sharedLetterSizePx: Int? = null
     ): KeyFaceIconInfo? {
         if (sizePx <= 0 || sizePx.toLong() * sizePx > MAX_KEY_FACE_PIXELS) return null
         val generation = svgPrewarmGeneration.get()
         val theme = activeTheme
         val icon = if (slot != null) {
-            resolveThemeIcon(theme, generation, slot, sizePx, inkColor, availableWidthPx.takeIf { allowWideSlot })
+            val size = if (sharedLetterSizePx != null && slot in IconTheme.LETTER_SLOTS)
+                minOf(sizePx, sharedLetterSizePx) else sizePx
+            resolveThemeIcon(theme, generation, slot, size, inkColor, availableWidthPx.takeIf { allowWideSlot })
         } else {
-            if (letterPair == null || availableWidthPx <= 0) return null
-            fun letter(name: String) = resolveThemeIcon(theme, generation, name, sizePx, inkColor, inlineOnly = true)
-            val first = letter(letterPair.first) ?: return null
-            val second = letter(letterPair.second) ?: return null
-            keyFaceLetterPair(first, second, sizePx, availableWidthPx, inkColor)
+            if (letterSlots == null || letterSlots.size !in 2..4 || availableWidthPx < letterSlots.size) return null
+            val letters = letterSlots.map { name ->
+                resolveThemeIcon(theme, generation, name, sizePx, inkColor, inlineOnly = true) ?: return null
+            }
+            keyFaceLetterGroup(letters, sizePx, availableWidthPx, inkColor, sharedLetterSizePx)
         }
         return icon?.takeIf { generation == svgPrewarmGeneration.get() && theme === activeTheme }
     }

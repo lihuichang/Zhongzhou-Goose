@@ -78,7 +78,7 @@ abstract class KeyView(
      * 切换时比对它，不一致就重建视图，否则键面会继续显示基础键的图标。
      */
     open val themedIconSlot: String? get() = null
-    open val themedLetterIconPair: Pair<String, String>? get() = null
+    open val themedLetterIconSlots: List<String>? get() = null
     open val canWidenIconSlot: Boolean get() = false
 
     val bordered: Boolean
@@ -718,6 +718,8 @@ open class TextKeyView(
     horizontalGapScale: Float = 1f
 ) :
     KeyView(ctx, theme, def, horizontalGapScale) {
+    internal open val iconLayer: KeyFaceIconLayer? get() = null
+
     /**
      * 构造期的外观定义，保留 [KeyDef.Appearance.Text] 静态类型。
      *
@@ -855,12 +857,12 @@ class AltTextKeyView(
      * 以前完全一致。
      */
     private val iconSlot: String? = null,
-    letterIconPair: Pair<String, String>? = null,
+    letterIconSlots: List<String>? = null,
     override val canWidenIconSlot: Boolean = true
 ) :
     TextKeyView(ctx, theme, def, horizontalGapScale), SwipeHintAwareKeyView {
     override val themedIconSlot: String? get() = iconSlot
-    override val themedLetterIconPair = letterIconPair
+    override val themedLetterIconSlots = letterIconSlots
     private enum class AltTextLayoutMode {
         TopRight,
         TopCenter,
@@ -931,7 +933,7 @@ class AltTextKeyView(
         visibility = View.GONE
     }
 
-    private val iconLayer = if (iconSlot != null || letterIconPair != null) KeyFaceIconLayer(this, img) else null
+    internal override val iconLayer = if (iconSlot != null || letterIconSlots != null) KeyFaceIconLayer(this, img) else null
 
     val altText = view(::AutoScaleTextView) {
         isClickable = false

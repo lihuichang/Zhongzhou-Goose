@@ -34,11 +34,15 @@ private fun matchingLetterIconSlot(visibleText: String, code: String): String? {
     return slot.takeIf { it == IconTheme.letterSlotOf(code) }
 }
 
-private fun matchingLetterIconPair(visibleText: String?, code: String?): Pair<String, String>? {
-    if (visibleText?.length != 3 || visibleText[1] != ' ' || code == null) return null
-    val first = matchingLetterIconSlot(visibleText[0].toString(), code) ?: return null
-    val second = IconTheme.letterSlotOf(visibleText[2].toString()) ?: return null
-    return first to second
+private val sharedLetterLabel = Regex("[A-Za-z](?: ?[A-Za-z]){1,3}")
+private val nineKeyLetters = listOf("abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz")
+
+private fun matchingLetterIconSlots(visibleText: String?, code: String?): List<String>? {
+    if (visibleText == null || code == null || !sharedLetterLabel.matches(visibleText)) return null
+    val letters = visibleText.replace(" ", "").lowercase()
+    val nineKeyGroup = code.singleOrNull()?.let { nineKeyLetters.getOrNull(it - '2') }
+    if (letters != nineKeyGroup && matchingLetterIconSlot(letters.first().toString(), code) == null) return null
+    return letters.map { IconTheme.LETTER_SLOTS[it - 'a'] }
 }
 
 class SymbolKey(
@@ -183,7 +187,7 @@ class AlphabetKey(
         Popup.Keyboard.Preset(character)
     ),
     iconSlot = matchingLetterIconSlot(displayText.orKeyLabel(character), character),
-    letterIconPair = matchingLetterIconPair(displayText, character)
+    letterIconSlots = matchingLetterIconSlots(displayText, character)
 )
 
 class CapsKey(
@@ -916,7 +920,7 @@ class MacroKey(
     // 与改动前（label 即显示文本）的候选列表保持一致。
     buildPopup(popup, tap, displayText.orKeyLabel(label), longPress, longPressLabel),
     iconSlot = iconSlotOf(displayText.orKeyLabel(label), tap),
-    letterIconPair = matchingLetterIconPair(displayText.orKeyLabel(label), tap.singleFcitxTapCode())
+    letterIconSlots = matchingLetterIconSlots(displayText.orKeyLabel(label), tap.singleFcitxTapCode())
 ) {
     private companion object {
         private val FCITX_SYMBOL_LABELS = mapOf(
