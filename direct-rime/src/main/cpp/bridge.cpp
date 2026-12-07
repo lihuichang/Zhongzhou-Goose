@@ -279,8 +279,8 @@ extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(begin)(JNIEnv* env, jobject, jlo
     try { return snapshot(env, instance().begin(generation, string(env, program))); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
-extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(beginInput)(JNIEnv* env, jobject, jlong generation, jstring program, jboolean noLearning) {
-    try { return snapshot(env, instance().begin(generation, string(env, program), noLearning)); }
+extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(beginInput)(JNIEnv* env, jobject, jlong generation, jstring program, jboolean noLearning, jboolean reuseAcrossApps) {
+    try { return snapshot(env, instance().begin(generation, string(env, program), noLearning, reuseAcrossApps)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT jlongArray JNICALL JNI_METHOD(sessionStats)(JNIEnv* env, jobject) {

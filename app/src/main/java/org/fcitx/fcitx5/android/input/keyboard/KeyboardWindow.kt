@@ -448,6 +448,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
                     if (notifyHeightChange) {
                         service.inputView?.onKeyboardHeightSourceChanged()
                     }
+                    if (windowManager.isAttached(this)) {
+                        notifyBarLayoutChanged()
+                    }
                     return@post
                 }
                 detachCurrentLayout()

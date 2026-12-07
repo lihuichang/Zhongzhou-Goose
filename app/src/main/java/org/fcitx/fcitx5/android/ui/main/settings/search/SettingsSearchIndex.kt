@@ -170,6 +170,7 @@ object SettingsSearchIndex {
         R.string.space_key_label_mode to "space_key_label_mode",
         R.string.space_swipe_move_cursor to "space_swipe_move_cursor",
         R.string.show_lang_switch_key to "show_lang_switch_key",
+        R.string.use_single_rime_session to "use_single_rime_session",
         R.string.allow_ime_in_password_fields to "allow_ime_in_password_fields",
 
         /* 键盘 · 按键反馈 */
@@ -307,6 +308,14 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.rime_settings, P_RIME,
             listOf("rime", "zhongzhouyun", "中州韵", "方案", "schema", "预编辑", "preedit", "部署", "deploy"),
+            route = rimeRoute(context)
+        ),
+        SettingsSearchEntry(
+            R.string.use_single_rime_session, P_ENGINE,
+            listOf(
+                "single session", "session", "会话", "单一会话", "跨应用", "复用", "上下文",
+                "方案", "开关", "schema", "rime", "中州韵"
+            ),
             route = rimeRoute(context)
         ),
         // 2026-11-23 从「键盘 · 按键行为」移入「中州韵」页：该开关决定密码框是否交给

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -43,7 +44,8 @@ public:
                const std::string& version = "development", bool fullCheck = false,
                int minLogLevel = 2);
     void stop();
-    Snapshot begin(int64_t generation, const std::string& program, bool noLearning = false);
+    Snapshot begin(int64_t generation, const std::string& program, bool noLearning = false,
+                   bool reuseAcrossApps = false);
     Snapshot end(int64_t generation);
     Snapshot key(int64_t generation, int sym, int mask, bool release, bool statistics = false);
     // Candidate/tab indices belong to a particular snapshot, never a later composition.
@@ -106,12 +108,27 @@ private:
     // app's editor) reverts the user's switch to the schema default.
     void applyInputTypePreference();
     void setOption(const std::string& option, bool value);
+    void loadSaveOptions();
     bool saveableOption(const std::string& option);
+    // A long-lived reused session keeps librime's shared user ConfigData alive, so closing
+    // the public handle does not serialize it. Flush through the public tree after writes.
+    bool flushUserConfig(RimeConfig& config);
+    void logSaveOptionFlushFailure(const char* stage);
+    // Notifications only enqueue option names. After the outer key/action, memory is
+    // compared with this cache so context-only resets are not persisted while Switcher's
+    // own save_options writes are still flushed.
+    void primeUserOptionCache();
+    void flushNotifiedSaveOptions();
+    void clearSaveOptionTracking();
     void rememberOption(const std::string& option, bool value);
     static void notification(void* context, RimeSessionId, const char* type, const char* value);
     RimeApi* api_;
     const std::thread::id owner_;
-    bool started_ = false, setup_ = false, active_ = false, sessionNoLearning_ = false;
+    bool started_ = false, setup_ = false, active_ = false;
+    // Current input-type learning policy; it may change within one editor generation.
+    bool sessionNoLearning_ = false;
+    // One-way privacy taint: once a live editor used no-learning, never reuse that runtime.
+    bool sessionHadNoLearning_ = false;
     enum class SyncResult { Idle, Waiting, Succeeded, Failed };
     std::atomic<SyncResult> syncResult_{SyncResult::Idle};
     std::atomic<bool> deployFailed_{false};
@@ -130,6 +147,11 @@ private:
     std::optional<StatusCache> statusCache_;
     bool saveOptionsLoaded_ = false;
     std::set<std::string> saveOptions_;
+    std::mutex optionNotificationMutex_;
+    std::set<std::string> pendingOptionNotifications_;
+    bool userOptionCacheLoaded_ = false;
+    std::map<std::string, std::optional<bool>> userOptionCache_;
+    bool saveOptionFlushFailureLogged_ = false;
     // Preferences only: never retain composition, commits or a prior editor snapshot.
     std::map<std::string, std::string> inputTypePreferences_;
     std::array<int64_t, 16> timing_{};

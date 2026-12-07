@@ -327,6 +327,15 @@ class DirectRimeBackend(context: Context) : InputEngine {
     private fun passwordBlocksIme(): Boolean =
         flags.flags and CapabilityFlag.Password.flag != 0UL && !allowImeInPasswordFields()
 
+    /**
+     * Ordinary editors share one native Rime session by default; sensitive/direct-boot
+     * boundaries still force a fresh isolated native session in the engine itself.
+     * Tests and very early startup paths keep that production default before preferences
+     * are initialized.
+     */
+    private fun useSingleRimeSession(): Boolean =
+        !AppPrefs.isInitialized() || AppPrefs.getInstance().keyboard.useSingleRimeSession.getValue()
+
     private fun forwardsKeysDirectly(): Boolean = directBootMode ||
         flags.flags and CapabilityFlag.Disable.flag != 0UL || passwordBlocksIme()
 
@@ -366,7 +375,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         val details = interactivePriority.run {
             val before = Native.sessionStats()
             val beginAt = SystemClock.elapsedRealtimeNanos()
-            val result = Native.beginInput(generation, program, noLearning)
+            val result = Native.beginInput(generation, program, noLearning, useSingleRimeSession())
             val beginDone = SystemClock.elapsedRealtimeNanos()
             val beginTiming = if (BuildConfig.INPUT_DIAGNOSTICS) Native.operationTiming() else null
             // Rime already applies saved options, schema resets and its schema-selection

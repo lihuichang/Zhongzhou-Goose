@@ -116,7 +116,7 @@ internal object Native {
     )
     external fun stop()
     external fun begin(generation: Long, program: String): Snapshot
-    external fun beginInput(generation: Long, program: String, noLearning: Boolean): Snapshot
+    external fun beginInput(generation: Long, program: String, noLearning: Boolean, reuseAcrossApps: Boolean = false): Snapshot
     external fun sessionStats(): LongArray
     // Core/read phases + core thread CPU (ns), faults and context-switch deltas.
     external fun operationTiming(): LongArray

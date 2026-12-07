@@ -30,7 +30,11 @@ class InputBindingStartupTest {
     private lateinit var backend: DirectRimeBackend
     private lateinit var owner: ExecutorCoroutineDispatcher
 
-    @Before fun resetNative() { BindingNativeShadow.reset(); NativeTestShadow.delegate = BindingNativeShadow() }
+    @Before fun resetNative() {
+        BindingNativeShadow.reset()
+        NativeTestShadow.delegate = BindingNativeShadow()
+        AppPrefs.getInstance().keyboard.useSingleRimeSession.setValue(true)
+    }
 
     private fun createBackend(
         directBoot: Boolean = false,
@@ -108,7 +112,7 @@ class InputBindingStartupTest {
             withContext(owner) { Process.getThreadPriority(Process.myTid()) })
     }
 
-    @Test fun newApplicationUsesRimeAsciiReset() = runBlocking {
+    @Test fun ordinaryApplicationsReuseNativeSessionMode() = runBlocking {
         createBackend()
         bind("editor.one")
         backend.toggleIme()
@@ -117,11 +121,13 @@ class InputBindingStartupTest {
 
         bind("editor.two")
 
-        assertFalse("Rime's new-session ascii_mode reset must remain authoritative", currentSnapshot().ascii)
+        assertTrue("Ordinary editors share ascii_mode in the single Rime session", currentSnapshot().ascii)
+        assertEquals(1L, BindingNativeShadow.created)
+        assertEquals(1L, BindingNativeShadow.reused)
         assertEquals(listOf("begin", "options"), BindingNativeShadow.calls.map { it.phase })
     }
 
-    @Test fun newApplicationDoesNotInheritTemporaryInlineAscii() = runBlocking {
+    @Test fun crossApplicationCompositionClearEndsTemporaryInlineAscii() = runBlocking {
         createBackend()
         bind("editor.one")
         backend.sendKey('N', 1u, 0, false, 1)
@@ -130,11 +136,13 @@ class InputBindingStartupTest {
 
         bind("editor.two")
 
-        assertFalse("An old inline composition is not a preference for the next app", currentSnapshot().ascii)
+        assertFalse("Clearing an inline composition must end its temporary ascii state", currentSnapshot().ascii)
         assertTrue(currentSnapshot().preedit.isEmpty())
+        assertEquals(1L, BindingNativeShadow.created)
+        assertEquals(1L, BindingNativeShadow.reused)
     }
 
-    @Test fun newApplicationUsesRimeSelectedSchema() = runBlocking {
+    @Test fun ordinaryApplicationsReuseSelectedSchema() = runBlocking {
         createBackend()
         bind("editor.one")
         assertTrue(backend.activateSchemaActionIfCurrent(101, backend.inputSession))
@@ -143,19 +151,29 @@ class InputBindingStartupTest {
 
         bind("editor.two")
 
-        assertEquals("Rime's first-schema choice must not be replaced by an old snapshot", "initial", currentSnapshot().schema)
+        assertEquals("The single Rime session keeps the selected schema across ordinary apps", "preferred", currentSnapshot().schema)
+        assertEquals(1L, BindingNativeShadow.created)
+        assertEquals(1L, BindingNativeShadow.reused)
         assertEquals(listOf("begin", "options"), BindingNativeShadow.calls.map { it.phase })
     }
 
-    @Test fun newApplicationKeepsRimeRestoredAscii() = runBlocking {
+    @Test fun singleSessionOptOutKeepsRimeRestoredAscii() = runBlocking {
         createBackend()
-        bind("editor.one")
-        assertFalse(currentSnapshot().ascii)
-        BindingNativeShadow.initialAscii = true
+        val singleSession = AppPrefs.getInstance().keyboard.useSingleRimeSession
+        singleSession.setValue(false)
+        try {
+            bind("editor.one")
+            assertFalse(currentSnapshot().ascii)
+            BindingNativeShadow.initialAscii = true
 
-        bind("editor.two")
+            bind("editor.two")
 
-        assertTrue("A mode restored by Rime must not be replaced by the previous editor's mode", currentSnapshot().ascii)
+            assertTrue("A mode restored by Rime must not be replaced by the previous editor's mode", currentSnapshot().ascii)
+            assertEquals(2L, BindingNativeShadow.created)
+            assertEquals(0L, BindingNativeShadow.reused)
+        } finally {
+            singleSession.setValue(true)
+        }
     }
 
     @Test fun sameApplicationKeepsNativeReusedMode() = runBlocking {
@@ -338,12 +356,13 @@ internal class BindingNativeShadow : NativeTestDelegate {
         private var ascii = false
         private var preedit = ""
         private var currentProgram = ""
+        private var inlineAscii = false
 
         fun reset() {
             calls.clear(); gate = 0; noLearning = false; failOptions = false
             initialSchema = "initial"; initialAscii = false
             created = 0; reused = 0; generation = 0; revision = 0; schema = "initial"; ascii = false
-            preedit = ""; currentProgram = ""
+            preedit = ""; currentProgram = ""; inlineAscii = false
         }
 
         private fun record(phase: String) {
@@ -358,15 +377,18 @@ internal class BindingNativeShadow : NativeTestDelegate {
 
     override fun sessionStats() = longArrayOf(created, reused, 0)
     override fun operationTiming() = LongArray(16)
-    override fun beginInput(value: Long, program: String, sensitive: Boolean): Snapshot {
+    override fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean): Snapshot {
         record("begin"); generation = value
         if (gate == 0) {
-            // The boundary supplies librime's initialized/restored state. An ordinary
-            // same-app session can retain its mode; sensitive and cross-app binds cannot.
-            if (created > 0 && !sensitive && !noLearning && program.isNotEmpty() && program == currentProgram) {
+            // The boundary supplies librime's initialized/restored state. Ordinary reuse can
+            // retain schema/mode; sensitive boundaries always reconstruct in both directions.
+            val sameProgram = program.isNotEmpty() && program == currentProgram
+            if (created > 0 && !sensitive && !noLearning && (sameProgram || reuseAcrossApps)) {
                 reused++
+                // librime's AsciiComposer exits temporary inline ascii when its composition is cleared.
+                if (inlineAscii) { ascii = false; inlineAscii = false }
             } else {
-                created++; schema = initialSchema; ascii = initialAscii
+                created++; schema = initialSchema; ascii = initialAscii; inlineAscii = false
             }
         }
         noLearning = sensitive; currentProgram = program; preedit = ""
@@ -375,9 +397,9 @@ internal class BindingNativeShadow : NativeTestDelegate {
     override fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot {
         check(value == generation && previous == revision)
         when (action) {
-            3 -> { record("schema"); schema = name; ascii = false }
-            6 -> { record("ascii-toggle"); ascii = !ascii }
-            8 -> { record("ascii"); ascii = index != 0 }
+            3 -> { record("schema"); schema = name; ascii = false; inlineAscii = false }
+            6 -> { record("ascii-toggle"); ascii = !ascii; inlineAscii = false }
+            8 -> { record("ascii"); ascii = index != 0; inlineAscii = false }
             else -> error("Unexpected native action $action")
         }
         return snapshot(true)
@@ -389,7 +411,7 @@ internal class BindingNativeShadow : NativeTestDelegate {
     }
     override fun key(value: Long, sym: Int, mask: Int, release: Boolean): Snapshot {
         check(value == generation && sym == 'N'.code && !release) { "Unexpected native key" }
-        record("inline-ascii"); ascii = true; preedit = "N"
+        record("inline-ascii"); ascii = true; inlineAscii = true; preedit = "N"
         return snapshot(true)
     }
 }

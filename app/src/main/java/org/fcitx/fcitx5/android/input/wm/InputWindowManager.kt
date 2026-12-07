@@ -114,8 +114,12 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
      * [attachWindow] includes the operation done by [addEssentialWindow].
      */
     fun attachWindow(window: InputWindow) {
-        if (window === currentWindow)
+        if (window === currentWindow) {
+            // Reattaching the active view is not a harmless refresh: detaching it cancels
+            // in-flight key gestures and transiently unhooks its listeners.
             Timber.d("Skip attaching $window")
+            return
+        }
         val newView = if (window is EssentialWindow) {
             // keep the view for essential windows
             essentialWindows[window.key]?.second ?: window.onCreateView()

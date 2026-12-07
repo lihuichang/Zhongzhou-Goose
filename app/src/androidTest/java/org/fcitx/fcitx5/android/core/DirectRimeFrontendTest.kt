@@ -69,8 +69,12 @@ class DirectRimeFrontendTest {
     private fun await(message: String, condition: () -> Boolean) {
         val wait = InstrumentationRegistry.getArguments().getString("waitMs")?.toLongOrNull() ?: 30_000L
         val deadline = SystemClock.uptimeMillis() + wait
-        while (!condition() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
-        assertTrue(message, condition())
+        var satisfied = false
+        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
+            satisfied = condition()
+            if (!satisfied) SystemClock.sleep(50)
+        }
+        assertTrue(message, satisfied)
     }
     @Before fun prepare(): Unit = runBlocking {
         originalShowImeWithHardKeyboard = shell("settings get secure show_ime_with_hard_keyboard")
@@ -387,9 +391,10 @@ engine:
         toggle("reset_preference")
         toggle("local_only")
         expect(remembered = true, radio = "radio_b", reset = false, local = true)
-        // A different client forces a real librime session, not the ordinary same-app reuse path.
+        // Ordinary cross-application editors reuse the live native session, including
+        // reset-managed and session-local values.
         newSession("frontend.options.second")
-        expect(remembered = true, radio = "radio_b")
+        expect(remembered = true, radio = "radio_b", reset = false, local = true)
         // Deployment finalizes and initializes librime, exercising persistence beyond its config cache.
         connection.runOnReady { activateAction(11) }
         newSession("frontend.options.restarted")
@@ -405,6 +410,8 @@ engine:
         connection.runOnReady { activateAction(11) }
         toggle("local_only")
         toggle("remembered")
+        // Redeployment is the fresh-session boundary now that ordinary clients share one native session.
+        connection.runOnReady { activateAction(11) }
         newSession("frontend.options.new-whitelist")
         expect(remembered = false, radio = "radio_a", local = true)
     }
@@ -433,15 +440,17 @@ engine:
             // Ordinary editors in the same app reuse the native session and its mode.
             startInputSession(invalidateInputSession(), "frontend.state.same")
             expectRimeState("direct_smoke", ascii = true)
-            // Another app creates a session, so the schema's reset: 0 applies again.
+            // Ordinary cross-application editors reuse the same live session and its explicit mode.
             startInputSession(invalidateInputSession(), "frontend.state.other")
-            expectRimeState("direct_smoke", ascii = false)
+            expectRimeState("direct_smoke", ascii = true)
 
-            toggleIme()
+            // Sensitive input remains an isolation boundary, so its fresh session applies reset: 0.
             setCapFlags(CapabilityFlags(CapabilityFlag.Sensitive))
-            startInputSession(invalidateInputSession(), "frontend.state.other")
+            startInputSession(invalidateInputSession(), "frontend.state.sensitive")
             expectRimeState("direct_smoke", ascii = false)
             setCapFlags(CapabilityFlags.DefaultFlags)
+            startInputSession(invalidateInputSession(), "frontend.state.ordinary")
+            expectRimeState("direct_smoke", ascii = false)
 
             toggleIme()
             activateAction(11)
@@ -449,6 +458,36 @@ engine:
             toggleIme()
             activateAction(12)
             expectRimeState("direct_smoke", ascii = false)
+        }
+    }
+
+    @Test fun singleSessionPreferenceControlsCrossApplicationReuse(): Unit = runBlocking {
+        org.junit.Assume.assumeTrue("Uses the disposable smoke fixture", fixtureArchive == null)
+        val preference = AppPrefs.getInstance().keyboard.useSingleRimeSession
+        val previous = preference.getValue()
+        try {
+            instrumentation.runOnMainSync { preference.setValue(true) }
+            connection.runOnReady {
+                startInputSession(invalidateInputSession(), "frontend.single-session.one")
+                toggleIme()
+                expectRimeState("direct_smoke", ascii = true)
+                startInputSession(invalidateInputSession(), "frontend.single-session.two")
+                expectRimeState("direct_smoke", ascii = true)
+            }
+
+            instrumentation.runOnMainSync { preference.setValue(false) }
+            connection.runOnReady {
+                // Opting out affects the next binding: another package becomes a fresh session,
+                // while the legacy same-program path still reuses it.
+                startInputSession(invalidateInputSession(), "frontend.single-session.three")
+                expectRimeState("direct_smoke", ascii = false)
+                toggleIme()
+                expectRimeState("direct_smoke", ascii = true)
+                startInputSession(invalidateInputSession(), "frontend.single-session.three")
+                expectRimeState("direct_smoke", ascii = true)
+            }
+        } finally {
+            instrumentation.runOnMainSync { preference.setValue(previous) }
         }
     }
 
@@ -504,7 +543,11 @@ engine:
             val mode = statusArea().first { it.name == "rime" }.menu!!.first { it.name == "ascii_mode" }
             activateAction(mode.id)
             expectRimeState("direct_smoke", true)
+            // The live reused session keeps the value across ordinary clients, but it remains
+            // session-local: a fresh native session must not restore it.
             startInputSession(invalidateInputSession(), "frontend.mode-menu.local")
+            expectRimeState("direct_smoke", true)
+            activateAction(11)
             expectRimeState("direct_smoke", false)
             val file = File(context.getExternalFilesDir(null), "data/$profile/user.yaml")
             val config = if (file.exists()) file.readText() else ""
@@ -520,10 +563,11 @@ engine:
             startInputSession(invalidateInputSession(), "frontend.test")
             expectRimeState("second", ascii = false)
 
-            // fix_schema_list_order chooses the first schema for a fresh native session.
+            // Ordinary cross-application reuse keeps the live schema selection.
             startInputSession(invalidateInputSession(), "frontend.schema.other")
-            expectRimeState("direct_smoke", ascii = false)
-            selectTestSchema("second")
+            expectRimeState("second", ascii = false)
+
+            // fix_schema_list_order chooses the first schema when deploy or sync creates a fresh native session.
             activateAction(11)
             expectRimeState("direct_smoke", ascii = false)
             selectTestSchema("second")
@@ -537,9 +581,10 @@ engine:
         connection.runOnReady {
             selectTestSchema("second")
             expectRimeState("second", ascii = false)
-            // Without fixed ordering, librime restores the recently selected schema itself.
+            // Ordinary cross-application reuse keeps the live selection.
             startInputSession(invalidateInputSession(), "frontend.recent-schema.other")
             expectRimeState("second", ascii = false)
+            // Deployment creates a fresh native session; without fixed ordering, librime restores the recent schema itself.
             activateAction(11)
             expectRimeState("second", ascii = false)
             startInputSession(invalidateInputSession(), "frontend.recent-schema.restarted")
@@ -553,6 +598,7 @@ engine:
             sendKey('N')
             expectRimeState("direct_smoke", ascii = true)
             assertEquals("N", inputPanelCached.preedit.toString())
+            // Reuse still clears composition, ending the temporary inline ASCII state.
             startInputSession(invalidateInputSession(), "frontend.inline-ascii.other")
             expectRimeState("direct_smoke", ascii = false)
             assertTrue(inputPanelCached.preedit.isEmpty())
@@ -1699,16 +1745,16 @@ end
                 return result
             }
             val touchTrace = org.json.JSONArray()
-            fun tap(text: String, settle: Boolean = true) {
-                // Showing the first preedit can resize the IME window. Wait for
-                // its actual screen position before injecting the next touch.
+            fun tap(text: String, pressMs: Long = 50) {
+                // Target validity is orthogonal to native readiness: the IME window can
+                // still be animating after Android binding. Never inject at a moving key position.
                 var bounds: Rect? = null
                 var stable = 0
                 await("Original keyboard did not settle key '$text'") {
                     val next = key(text)
                     stable = if (next != null && next == bounds) stable + 1 else 0
                     bounds = next
-                    if (settle) stable >= 5 else next != null
+                    stable >= 5
                 }
                 val target = bounds!!
                 val trace = if (immediate) org.json.JSONObject().apply {
@@ -1733,7 +1779,7 @@ end
                     trace?.put(if (action == MotionEvent.ACTION_DOWN) "down_return_ms" else "up_return_ms", SystemClock.uptimeMillis())
                 }
                 inject(MotionEvent.ACTION_DOWN)
-                SystemClock.sleep(if (settle) 50 else 20)
+                SystemClock.sleep(pressMs)
                 inject(MotionEvent.ACTION_UP)
                 instrumentation.waitForIdleSync()
             }
@@ -1855,18 +1901,18 @@ end
                     val firstTouch = SystemClock.elapsedRealtimeNanos()
                     var stage = "first key"
                     try {
-                        tap("n", false)
+                        tap("n", 20L)
                         await("The first key after binding must be retained") {
                             connection.runImmediately { inputPanelCached.preedit.toString() } == "n"
                         }
                         val firstPreedit = SystemClock.elapsedRealtimeNanos()
                         stage = "second key and candidates"
-                        tap("i", false)
+                        tap("i", 20L)
                         await("The candidate view must bind immediately after typing") { key("你") != null }
                         val candidateBound = SystemClock.elapsedRealtimeNanos()
                         val selectTouch = SystemClock.elapsedRealtimeNanos()
                         stage = "candidate commit"
-                        tap("你", false)
+                        tap("你", 20L)
                         await("The first candidate tap after binding must reach the editor exactly once") {
                             var text = ""
                             instrumentation.runOnMainSync { text = editor.text.toString() }
