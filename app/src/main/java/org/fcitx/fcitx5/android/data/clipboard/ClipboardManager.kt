@@ -101,20 +101,41 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
 
     var lastEntry: ClipboardEntry? = null
 
+    /**
+     * Dedicated main-thread scope for notifying [onUpdateListeners].
+     *
+     * Listeners (notably KawaiiBarComponent's clipboard preview) touch View hierarchy,
+     * which must happen on the main thread. The [CoroutineScope] of this object runs on
+     * [Dispatchers.Default]; notifying from there directly throws
+     * CalledFromWrongThreadException mid-way through the listener lambda, leaving the bar
+     * with a cancelled-but-not-restarted clipboard preview job — freezing the candidate
+     * bar and leaving the clipboard panel blank until the keyboard is hidden and reshown.
+     *
+     * The notification is fire-and-forget: [lastEntry] is updated synchronously here on
+     * the caller's thread, and the listener dispatch is posted to the main looper.
+     * This avoids blocking the database caller on the main looper (which would deadlock
+     * under runBlocking-style tests that block the main thread waiting for the DB job).
+     */
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private fun updateLastEntry(entry: ClipboardEntry) {
         lastEntry = entry
-        onUpdateListeners.forEach { it.onUpdate(entry) }
+        mainScope.launch {
+            onUpdateListeners.forEach { it.onUpdate(entry) }
+        }
     }
 
     private fun clearLastEntry() {
         lastEntry = null
-        onUpdateListeners.forEach {
-            it.onUpdate(
-                ClipboardEntry(
-                    text = "",
-                    timestamp = System.currentTimeMillis()
+        mainScope.launch {
+            onUpdateListeners.forEach {
+                it.onUpdate(
+                    ClipboardEntry(
+                        text = "",
+                        timestamp = System.currentTimeMillis()
+                    )
                 )
-            )
+            }
         }
     }
 
