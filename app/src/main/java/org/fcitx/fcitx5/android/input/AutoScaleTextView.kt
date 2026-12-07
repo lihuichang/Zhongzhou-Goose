@@ -36,10 +36,11 @@ private inline fun forEachTextRun(
         return
     }
 
+    val runPaint = TextPaint()
     var start = 0
     while (start < plainText.length) {
         val end = spanned.nextSpanTransition(start, plainText.length, CharacterStyle::class.java)
-        val runPaint = TextPaint(paint)
+        runPaint.set(paint)
         spanned.getSpans(start, end, CharacterStyle::class.java).forEach {
             it.updateDrawState(runPaint)
         }
@@ -77,6 +78,43 @@ class AutoScaleTextView @JvmOverloads constructor(
     // CharacterStyle spans without re-allocating a String on every draw.
     private var text: CharSequence = ""
     private var plainText: String = ""
+
+    private data class TextRun(
+        val start: Int,
+        val end: Int,
+        val offset: Float,
+        val advance: Float,
+        val styles: Array<CharacterStyle>,
+    )
+
+    private val runPaint = TextPaint()
+    private var textRuns: List<TextRun> = emptyList()
+    private var textRunsDirty = true
+
+    private fun applyRunStyles(styles: Array<CharacterStyle>) {
+        runPaint.set(paint)
+        styles.forEach { it.updateDrawState(runPaint) }
+    }
+
+    private fun prepareTextRuns() {
+        if (!textRunsDirty) return
+        val spanned = text as? Spanned
+        textRuns = buildList {
+            var start = 0
+            var offset = 0f
+            while (start < plainText.length) {
+                val end = spanned?.nextSpanTransition(start, plainText.length, CharacterStyle::class.java)
+                    ?: plainText.length
+                val styles = spanned?.getSpans(start, end, CharacterStyle::class.java) ?: emptyArray()
+                applyRunStyles(styles)
+                val advance = runPaint.measureText(plainText, start, end)
+                add(TextRun(start, end, offset, advance, styles))
+                offset += advance
+                start = end
+            }
+        }
+        textRunsDirty = false
+    }
 
     private var needsMeasureText = true
     private val fontMetrics = Paint.FontMetrics()
@@ -143,6 +181,7 @@ class AutoScaleTextView @JvmOverloads constructor(
         super.setTextSize(unit, size)
         needsMeasureText = true
         needsCalculateTransform = true
+        textRunsDirty = true
     }
 
     override fun setTypeface(tf: Typeface?) {
@@ -152,6 +191,7 @@ class AutoScaleTextView @JvmOverloads constructor(
             // TextView's Layout does not own this view's measured bounds or transform.
             needsMeasureText = true
             needsCalculateTransform = true
+            textRunsDirty = true
             requestLayout()
             invalidate()
         }
@@ -169,6 +209,7 @@ class AutoScaleTextView @JvmOverloads constructor(
         if (charSequence == null || charSequence != text) {
             needsMeasureText = true
             needsCalculateTransform = true
+            textRunsDirty = true
             text = charSequence ?: ""
             plainText = text.toString()
             if (affectsSize) requestLayout()
@@ -205,17 +246,19 @@ class AutoScaleTextView @JvmOverloads constructor(
         if (needsMeasureText) {
             val paint = paint
             paint.getFontMetrics(fontMetrics)
+            prepareTextRuns()
             val codePointCount = Character.codePointCount(plainText, 0, plainText.length)
             if (codePointCount == 1) {
                 // Keep actual ink bounds for one code point, applying any spans first.
-                forEachTextRun(text, paint) { runText, start, end, runPaint ->
-                    runPaint.getTextBounds(runText, start, end, textBounds)
+                for (run in textRuns) {
+                    applyRunStyles(run.styles)
+                    runPaint.getTextBounds(plainText, run.start, run.end, textBounds)
                 }
             } else {
                 textBounds.set(
                     /* left = */ 0,
                     /* top = */ floor(fontMetrics.top).toInt(),
-                    /* right = */ measureTextWidth(text, paint),
+                    /* right = */ ceil(textRuns.lastOrNull()?.let { it.offset + it.advance } ?: 0f).toInt(),
                     /* bottom = */ ceil(fontMetrics.bottom).toInt()
                 )
             }
@@ -325,15 +368,15 @@ class AutoScaleTextView @JvmOverloads constructor(
             translate(scrollX.toFloat(), scrollY.toFloat())
             translate(baselineX, baselineY)
             scale(textScaleX, textScaleY)
-            drawTextWithSpans(canvas, paint)
+            drawTextWithSpans(canvas)
         }
     }
 
-    private fun drawTextWithSpans(canvas: Canvas, paint: TextPaint) {
-        var x = 0f
-        forEachTextRun(text, paint) { runText, start, end, runPaint ->
-            canvas.drawText(runText, start, end, x, 0f, runPaint)
-            x += runPaint.measureText(runText, start, end)
+    private fun drawTextWithSpans(canvas: Canvas) {
+        prepareTextRuns()
+        for (run in textRuns) {
+            applyRunStyles(run.styles)
+            canvas.drawText(plainText, run.start, run.end, run.offset, 0f, runPaint)
         }
     }
 

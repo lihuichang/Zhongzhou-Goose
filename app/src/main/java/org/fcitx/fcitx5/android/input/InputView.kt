@@ -3778,6 +3778,19 @@ class InputView(
         kawaiiBar.clearFocusState()
     }
 
+    private var macroFocusClearPending = false
+    private val macroFocusClear = Runnable {
+        macroFocusClearPending = false
+        clearKawaiiBarFocusState()
+    }
+
+    internal fun clearKawaiiBarFocusAfterMacro() {
+        clearKawaiiBarFocusState()
+        if (!macroFocusClearPending) {
+            macroFocusClearPending = post(macroFocusClear)
+        }
+    }
+
     /**
      * Control whether the preedit component should display preedit text.
      * Set to false when preedit is displayed elsewhere (e.g., in floating CandidatesView).
@@ -3933,6 +3946,8 @@ class InputView(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(macroFocusClear)
+        macroFocusClearPending = false
         removeCallbacks(floatingMoveHandleAutoHideRunnable)
         floatingHandlesWereEffective = false
         internalPrefs.autoHideFloatingMoveHandle.sharedPreferences

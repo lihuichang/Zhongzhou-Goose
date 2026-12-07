@@ -19,6 +19,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.directrime.Native
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
@@ -26,6 +27,9 @@ import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
+import org.fcitx.fcitx5.android.input.keyboard.MacroKey
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboardLayoutState
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeImportActivity
 import org.fcitx.fcitx5.android.utils.config.ConfigDescriptor
@@ -54,6 +58,7 @@ class DirectRimeFrontendTest {
     private var originalShowImeWithHardKeyboard: String? = null
     private var originalScreenOffTimeout: String? = null
     private var systemSettingsCaptured = false
+    private var previousPreeditMode: String? = null
     private val fixtureArchive = InstrumentationRegistry.getArguments().getString("fixtureArchive")
     private val longStringFixture = InstrumentationRegistry.getArguments().getString("longStringFixture") == "true"
     private val heavyAlgebraFixture = InstrumentationRegistry.getArguments().getString("heavyAlgebraFixture") == "true"
@@ -84,6 +89,7 @@ class DirectRimeFrontendTest {
         connection
         daemonConnected = true
         connection.runOnReady {
+            previousPreeditMode = getImConfig("rime")["cfg"]["PreeditMode"].value
             previousProfile = getAddonSubConfig("rime", "profile-manager")["Current"].value
             setAddonSubConfig("rime", "profile-manager", RawConfig(arrayOf(RawConfig("Action", "create"), RawConfig("Name", profile))))
             profileCreated = true
@@ -157,6 +163,13 @@ class DirectRimeFrontendTest {
                     setAddonSubConfig("rime", "profile-manager", RawConfig(arrayOf(
                         RawConfig("Action", "switch"), RawConfig("Name", previousProfile))))
                 }.onFailure { failure = it }
+                previousPreeditMode?.let { mode ->
+                    runCatching { setImConfig("rime", RawConfig(arrayOf(RawConfig("PreeditMode", mode)))) }
+                        .onFailure { error ->
+                            val previous = failure
+                            if (previous == null) failure = error else previous.addSuppressed(error)
+                        }
+                }
                 val profiles = buildList {
                     if (profileCreated) add(profile)
                     addAll(createdImports)
@@ -209,6 +222,47 @@ class DirectRimeFrontendTest {
         check(text.contains("translator:\n"))
         schema.writeText(text.replace("translator:\n", "translator:\n  preedit_format:\n    - 'xform/^(.)(.*)$/${'$'}1 ${'$'}2/'\n"))
         File(directory, "direct_smoke.dict.yaml").appendText("\n奶\tnai\t200\n")
+    }
+
+    @Test fun nativeSnapshotsShareOnlyEqualDisplayArrays(): Unit = runBlocking {
+        try {
+            connection.runOnReady { reset(); setRimeOption("ascii_mode", false) }
+            withContext(checkNotNull(connection.interactiveDispatcher)) {
+                val generation = connection.runImmediately { inputSession }
+                val first = Native.key(generation, 'n'.code, 0, false, false)
+                val firstValues = listOf(first.candidates, first.comments, first.tabs, first.labels).map { it.copyOf() }
+                val second = Native.key(generation, 'i'.code, 0, false, false)
+                assertTrue(first.ready && second.ready)
+                assertTrue(second.handled)
+                assertNotSame(first, second)
+                assertTrue(second.revision > first.revision)
+                assertNotEquals(first.preedit, second.preedit)
+                assertTrue(second.candidates.isNotEmpty())
+                assertArrayEquals(first.labels, second.labels)
+                for ((index, arrays) in listOf(
+                    Triple("candidates", first.candidates, second.candidates),
+                    Triple("comments", first.comments, second.comments),
+                    Triple("tabs", first.tabs, second.tabs),
+                    Triple("labels", first.labels, second.labels),
+                ).withIndex()) {
+                    val (field, original, current) = arrays
+                    assertArrayEquals("Old $field must remain immutable", firstValues[index], original)
+                    if (original.contentEquals(current)) assertSame("Unchanged $field must be shared", original, current)
+                    else assertNotSame("Changed $field must be rebuilt", original, current)
+                }
+                val before = second.candidates.copyOf()
+                val committed = Native.key(generation, ' '.code, 0, false, false)
+                assertEquals("你", committed.commit)
+                assertArrayEquals(before, second.candidates)
+                assertTrue(committed.candidates.isEmpty())
+                assertNotSame(second.candidates, committed.candidates)
+                val released = Native.key(generation, ' '.code, 0, true, false)
+                assertEquals("", released.commit)
+                assertEquals("你", committed.commit)
+            }
+        } finally {
+            connection.runOnReady { reset() }
+        }
     }
 
     @Test fun preeditCursorUsesRawCoordinates(): Unit = runBlocking {
@@ -507,7 +561,7 @@ engine:
 
     private fun writeReloadFixture(directory: File, label: String, option: String) {
         val original = instrumentation.context.assets.open("smoke/direct_smoke.schema.yaml")
-            .bufferedReader().use { it.readText() }
+            .bufferedReader().use { it.readText() }.replace("\r\n", "\n")
         val schema = File(directory, "direct_smoke.schema.yaml")
         val previousTime = schema.lastModified()
         schema.writeText(original
@@ -1058,6 +1112,10 @@ end
 
     @Test fun immediateTypingAndCandidateTapAfterRebind(): Unit = runBlocking { keyboardTouchScenario(true) }
 
+    @Test fun letterMacroTouchesComposeAndCommitOnce(): Unit = runBlocking {
+        keyboardTouchScenario(false, macroLetters = true)
+    }
+
     @Test fun statusAreaModeMenuFollowsTouchSwitches(): Unit = runBlocking {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
@@ -1535,7 +1593,11 @@ end
         }
     }
 
-    private suspend fun keyboardTouchScenario(immediate: Boolean, punctuation: Boolean = false) {
+    private suspend fun keyboardTouchScenario(
+        immediate: Boolean,
+        punctuation: Boolean = false,
+        macroLetters: Boolean = false,
+    ) {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
         val enabled = component in shell("ime list -s")
@@ -1581,7 +1643,7 @@ end
             shell("settings put secure show_ime_with_hard_keyboard 1")
             instrumentation.runOnMainSync {
                 prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
-                prefs.keyboard.textKeyboardLayoutProfile.setValue("default")
+                prefs.keyboard.textKeyboardLayoutProfile.setValue(if (macroLetters) "水彩" else "default")
             }
             shell("ime enable $component"); shell("ime set $component")
             val beforeShowBinding = if (immediate) androidBinding() else null
@@ -1685,6 +1747,29 @@ end
                 }
             }
             await("Keyboard must be visible before mode switching") { key("n") != null }
+            if (macroLetters) {
+                await("The letter macro keyboard must bind its actual editor") { androidBinding(editor) != null }
+                val binding = requireNotNull(androidBinding(editor))
+                instrumentation.runOnMainSync {
+                    assertTrue(binding.service.useVirtualLetterForMacroTap())
+                    val letters = TextKeyboard.getLayout(TextKeyboardLayoutState(TextKeyboard.ime)).flatten()
+                        .filterIsInstance<MacroKey>()
+                        .mapNotNull { it.textLetterTap }
+                    assertTrue("Watercolor N and I must be eligible letter macros", 'n' in letters && 'i' in letters)
+                }
+                tap("n")
+                expectPreedit("n")
+                tap("i")
+                tap("你")
+                await("Selecting a candidate from letter macros must commit into the Android editor") {
+                    var text = ""
+                    instrumentation.runOnMainSync { text = editor.text.toString() }
+                    text == "你"
+                }
+                assertEquals("你", withTimeout(10_000) { commits.receive() })
+                assertNull("A candidate from letter macros must commit exactly once", withTimeoutOrNull(250) { commits.receive() })
+                return
+            }
             if (punctuation) {
                 await("Punctuation test must bind its actual editor") { androidBinding(editor) != null }
                 val symbolLabel = if (key(".") != null) "." else "。"

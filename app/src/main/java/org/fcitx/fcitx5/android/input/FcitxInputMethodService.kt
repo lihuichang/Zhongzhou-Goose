@@ -1819,7 +1819,35 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         )
     }
 
-    public fun sendSimulatedKeyEvent(keyCode: Int, scanCode: Int, action: Int, fromMacro: Boolean = false) {
+    /** Match AlphabetKey in ordinary text editors for an unmodified letter macro tap. */
+    internal fun useVirtualLetterForMacroTap(): Boolean {
+        if (!editorSession.isActive || jsAppInputConnection != null || currentInputConnection == null) return false
+        val inputType = currentInputEditorInfo?.inputType ?: return false
+        val textEditorMask = InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        return inputType and textEditorMask == InputType.TYPE_CLASS_TEXT &&
+            !macroInput.hasPressedKeys && !stickyModifiers.hasActiveModifiers &&
+            !virtualShiftLockOn && simulatedMetaState(KeyEvent.KEYCODE_A) == 0
+    }
+
+    /** Match the built-in keypad for plain KP digit taps in number/phone editors. */
+    internal fun useVirtualNumpadDigitForMacroTap(keyCode: Int): Boolean {
+        if (jsAppInputConnection != null || keyCode !in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+            return false
+        }
+        val inputClass = currentInputEditorInfo?.inputType?.and(InputType.TYPE_MASK_CLASS)
+        if (inputClass != InputType.TYPE_CLASS_NUMBER && inputClass != InputType.TYPE_CLASS_PHONE) return false
+        val shortcutModifiers = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or
+            KeyEvent.META_META_ON or KeyEvent.META_FUNCTION_ON or KeyEvent.META_SYM_ON
+        return simulatedMetaState(keyCode) and shortcutModifiers == 0
+    }
+
+    public fun sendSimulatedKeyEvent(
+        keyCode: Int,
+        scanCode: Int,
+        action: Int,
+        fromMacro: Boolean = false,
+        virtualMacroKey: Boolean = false,
+    ) {
         val eventTime = SystemClock.uptimeMillis()
         if (action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
@@ -1852,8 +1880,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             keyCode, scanCode, action, event.unicodeChar)
         forwardKeyEvent(event, preserveModifierState = true)
         if (fromMacro) {
-            inputView?.clearKawaiiBarFocusState()
-            inputView?.post { inputView?.clearKawaiiBarFocusState() }
+            inputView?.clearKawaiiBarFocusAfterMacro()
         }
 
         if (action == KeyEvent.ACTION_UP) {

@@ -922,6 +922,21 @@ class MacroKey(
     iconSlot = iconSlotOf(displayText.orKeyLabel(label), tap),
     letterIconSlots = matchingLetterIconSlots(displayText.orKeyLabel(label), tap.singleFcitxTapCode())
 ) {
+    /** The primary tap and both key labels must describe the same ASCII letter. */
+    internal val textLetterTap: Char?
+        get() {
+            val code = tap.singleFcitxTapCode()?.singleOrNull() ?: return null
+            if (code !in 'a'..'z' && code !in 'A'..'Z') return null
+            val letter = code.lowercaseChar()
+            val uppercase = letter.uppercaseChar()
+            val labelLetter = label.singleOrNull()
+            val visibleLetter = displayText.orKeyLabel(label).singleOrNull()
+            return letter.takeIf {
+                (labelLetter == letter || labelLetter == uppercase) &&
+                    (visibleLetter == letter || visibleLetter == uppercase)
+            }
+        }
+
     private companion object {
         private val FCITX_SYMBOL_LABELS = mapOf(
             "grave" to "`",
