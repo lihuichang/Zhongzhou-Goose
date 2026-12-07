@@ -118,11 +118,10 @@ class StickyModifierAppearanceTest {
             assertSame("the original row should be reused from cache", firstKey, keyboard.stickyKey())
             assertTrue(firstKey.isActivated)
 
-            val consumption = service.stickyModifiers.consume()!!
+            service.stickyModifiers.consume()
             assertFalse(firstKey.isActivated)
             assertFalse(secondKey.isActivated)
             assertFalse(firstOrdinary.isActivated)
-            service.stickyModifiers.finish(consumption)
         }
     }
 
@@ -356,9 +355,8 @@ class StickyModifierAppearanceTest {
             assertSame(StickyModifier.Ctrl, restored.stickyModifier)
             assertTrue(restored.isActivated)
 
-            val consumption = service.stickyModifiers.consume()!!
+            service.stickyModifiers.consume()
             assertFalse(restored.isActivated)
-            service.stickyModifiers.finish(consumption)
         }
     }
 }

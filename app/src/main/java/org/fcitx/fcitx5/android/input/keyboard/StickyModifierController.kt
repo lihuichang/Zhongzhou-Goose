@@ -32,7 +32,6 @@ internal class StickyModifierController {
     private val listeners = mutableSetOf<() -> Unit>()
     private var nextGesture = 0L
     private var nextConsumption = 0L
-    private var consuming: Consumption? = null
 
     val hasActiveModifiers: Boolean get() = latched.isNotEmpty()
 
@@ -50,9 +49,8 @@ internal class StickyModifierController {
         listeners.forEach { it() }
     }
 
-    /** 登记一次物理按下；返回手势 id，重复按下或正在消费时返回 null。 */
+    /** 登记一次物理按下；返回手势 id，重复按下时返回 null。 */
     fun onDown(modifier: StickyModifier): Long? {
-        if (consuming != null) return null
         if (pending.containsKey(modifier)) return null
         val gesture = ++nextGesture
         pending[modifier] = PendingGesture(gesture)
@@ -75,27 +73,27 @@ internal class StickyModifierController {
         notifyChanged()
     }
 
-    /** 原子地取走全部已点亮的修饰键；尚未锁存的按压不参与消费。 */
+    /**
+     * 原子地取走全部已点亮的修饰键；尚未锁存的按压不参与消费。
+     *
+     * 消费是一次性快照：返回后 [latched] 即清空，无需调用方再显式复位。
+     * 旧指未抬时同键重入由「参与消费的手势被标记 consumed」兜底——其 Up 只清理占位、
+     * 不会复活点亮，因此不再需要单独的 consuming 窗口期锁。
+     */
     fun consume(): Consumption? {
-        if (consuming != null || latched.isEmpty()) return null
+        if (latched.isEmpty()) return null
         val consumption = Consumption(++nextConsumption, latched.keys.toList())
         // 只失效本次参与消费的手势，保留占位直到匹配的 Up，避免旧指未抬时同键重入。
         consumption.modifiers.forEach { pending[it]?.consumed = true }
         latched.clear()
-        consuming = consumption
         notifyChanged()
         return consumption
     }
 
-    fun finish(consumption: Consumption) {
-        if (consuming?.id == consumption.id) consuming = null
-    }
-
     fun cancelAll() {
-        if (latched.isEmpty() && pending.isEmpty() && consuming == null) return
+        if (latched.isEmpty() && pending.isEmpty()) return
         latched.clear()
         pending.clear()
-        consuming = null
         notifyChanged()
     }
 }
@@ -118,19 +116,27 @@ internal fun MacroAction.singleFcitxTapCode(): String? {
  *
  * 写成常量而不是引用 KeyEvent，是为了让 JVM 单测不必加载 android 桩类。
  */
+private const val KEYCODE_CTRL_LEFT = 113 // KeyEvent.KEYCODE_CTRL_LEFT
+private const val KEYCODE_SHIFT_LEFT = 59 // KeyEvent.KEYCODE_SHIFT_LEFT
+private const val KEYCODE_ALT_LEFT = 58 // KeyEvent.KEYCODE_ALT_LEFT
+
+/** 与 [shortcutKeyCode] 配套的 Linux 键码（与 `sendFcitxKeyDown` 中的常量一致）。 */
+private const val SCANCODE_CTRL = 29
+private const val SCANCODE_SHIFT = 42
+private const val SCANCODE_ALT = 56
+
 internal val StickyModifier.shortcutKeyCode: Int
     get() = when (this) {
-        StickyModifier.Ctrl -> 113 // KeyEvent.KEYCODE_CTRL_LEFT
-        StickyModifier.Shift -> 59 // KeyEvent.KEYCODE_SHIFT_LEFT
-        StickyModifier.Alt -> 58 // KeyEvent.KEYCODE_ALT_LEFT
+        StickyModifier.Ctrl -> KEYCODE_CTRL_LEFT
+        StickyModifier.Shift -> KEYCODE_SHIFT_LEFT
+        StickyModifier.Alt -> KEYCODE_ALT_LEFT
     }
 
-/** 与 [shortcutKeyCode] 配套的 scanCode（与 `sendFcitxKeyDown` 中的常量一致）。 */
 internal val StickyModifier.shortcutScanCode: Int
     get() = when (this) {
-        StickyModifier.Ctrl -> 29
-        StickyModifier.Shift -> 42
-        StickyModifier.Alt -> 56
+        StickyModifier.Ctrl -> SCANCODE_CTRL
+        StickyModifier.Shift -> SCANCODE_SHIFT
+        StickyModifier.Alt -> SCANCODE_ALT
     }
 
 internal data class StickyShortcutEvent(val keyCode: Int, val scanCode: Int, val down: Boolean)

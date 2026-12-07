@@ -3347,6 +3347,8 @@ abstract class BaseKeyboard(
     private fun onStickyConsumableAction(action: KeyAction) {
         val service = getService()
         val listener = keyActionListener
+        // 先读 hasActiveModifiers 是性能门，避免为无修饰的普通键白做动作判定；
+        // 真正的单次取走在 consume() 内完成。二者都在 UI 线程串行执行，无竞态。
         if (service == null || listener == null || !service.stickyModifiers.hasActiveModifiers) {
             onAction(action)
             return
@@ -3380,39 +3382,40 @@ abstract class BaseKeyboard(
         action: KeyAction
     ): Boolean {
         val editor = service.editorSession.capture() ?: return false
+        // consume() 是一次性快照，返回时 latched 已清空，无需显式复位。
         val consumption = service.stickyModifiers.consume() ?: return false
-        try {
-            val shiftLetter = action.stickyShiftLetterAction()
-                ?.takeIf { consumption.modifiers == listOf(StickyModifier.Shift) }
-            if (shiftLetter != null) {
-                onStickyShiftLetter()
-                listener.onKeyAction(shiftLetter, KeyActionListener.Source.Keyboard)
-                // 与旧行为一致：编辑器已失效时不再补发残留 Up。
-                if (editor.isCurrent()) {
-                    listener.onKeyAction(
-                        when (shiftLetter) {
-                            is KeyAction.FcitxKeyAction -> shiftLetter.copy(up = true)
-                            is KeyAction.SymAction -> shiftLetter.copy(up = true)
-                            else -> shiftLetter
-                        },
-                        KeyActionListener.Source.Keyboard
-                    )
-                }
-                return true
+        val shiftLetter = action.stickyShiftLetterAction()
+            ?.takeIf { consumption.modifiers == listOf(StickyModifier.Shift) }
+        if (shiftLetter != null) {
+            // Shift+字母走虚拟键：直接投递大写 keysym 的 Down/Up 对，交给 Rime 组词。
+            // 这里的 Up 由本函数内联补发（见下），与快捷键路径的物理逆序释放不同——
+            // 虚拟键不经 sendSimulatedKeyEvent，没有需要在 finally 里平衡的物理按下。
+            onStickyShiftLetter()
+            listener.onKeyAction(shiftLetter, KeyActionListener.Source.Keyboard)
+            // 与旧行为一致：编辑器已失效时不再补发残留 Up。
+            if (editor.isCurrent()) {
+                listener.onKeyAction(
+                    when (shiftLetter) {
+                        is KeyAction.FcitxKeyAction -> shiftLetter.copy(up = true)
+                        is KeyAction.SymAction -> shiftLetter.copy(up = true)
+                        else -> shiftLetter
+                    },
+                    KeyActionListener.Source.Keyboard
+                )
             }
-            val target = stickyShortcutTarget(action)
-            if (target == null) {
-                Timber.w("Sticky modifier shortcut has no Android key code: %s", action)
-                return true
-            }
-            val modifiers = if (target.shift && StickyModifier.Shift !in consumption.modifiers) {
-                consumption.modifiers + StickyModifier.Shift
-            } else consumption.modifiers
-            sendStickyShortcut(service, editor, modifiers, target.keyCode, target.scanCode)
             return true
-        } finally {
-            service.stickyModifiers.finish(consumption)
         }
+        val target = stickyShortcutTarget(action)
+        if (target == null) {
+            Timber.w("Sticky modifier shortcut has no Android key code: %s", action)
+            return true
+        }
+        val modifiers = if (target.shift && StickyModifier.Shift !in consumption.modifiers) {
+            consumption.modifiers + StickyModifier.Shift
+        } else consumption.modifiers
+        // 物理键序列的按下/释放平衡由 sendStickyShortcut 自身的 finally 逆序释放兜底。
+        sendStickyShortcut(service, editor, modifiers, target.keyCode, target.scanCode)
+        return true
     }
 
     /** A physical key plus the Shift needed to produce its symbol (e.g. underscore). */
