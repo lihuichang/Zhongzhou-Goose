@@ -147,12 +147,6 @@ interface FcitxAPI {
      */
     suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = false
 
-    /** The pinned builtin engine implements this option. External engines have no capability flag. */
-    val supportsSingleFirst: Boolean get() = false
-
-    /** Apply within the captured editor session and return the resulting candidate version. */
-    suspend fun setSingleFirstIfCurrent(enabled: Boolean, expectedSession: Long): CandidateActionContext? = null
-
     suspend fun getCandidates(offset: Int, limit: Int): Array<CandidateWord>
 
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>

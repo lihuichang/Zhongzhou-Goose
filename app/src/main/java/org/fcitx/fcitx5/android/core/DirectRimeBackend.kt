@@ -15,7 +15,6 @@ import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
-import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
@@ -1003,17 +1002,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = onOwner {
         demandSessionForAction()
         act(8, if (enabled) 1 else 0, name)?.ready == true
-    }
-
-    override val supportsSingleFirst: Boolean
-        get() = snapshot?.ready == true &&
-            engineOperations.activeSelection == RimeEngineSelection.Builtin
-
-    override suspend fun setSingleFirstIfCurrent(enabled: Boolean, expectedSession: Long): CandidateActionContext? = onOwner {
-        if (inputSession != expectedSession || !supportsSingleFirst ||
-            (enabled && snapshot?.preedit.isNullOrEmpty())) return@onOwner null
-        if (act(8, if (enabled) 1 else 0, "_single_first")?.ready != true) return@onOwner null
-        candidateActionContext.takeIf { it.inputSession == expectedSession }
     }
 
     private suspend fun maintain(refreshAfterOperation: Boolean = true, operation: () -> Unit) =

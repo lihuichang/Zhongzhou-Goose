@@ -3955,7 +3955,6 @@ class InputView(
         // Components that register on process-scoped singletons must undo that here:
         // scope.clear() below only drops the dependency graph, it does not reach into
         // VoiceInputProviderManager / ClipboardManager / IconThemeManager.
-        windowManager.onScopeTeardown()
         kawaiiBar.onScopeTeardown()
         blurUpdateJob?.cancel()
         blurUpdateScope.cancel()

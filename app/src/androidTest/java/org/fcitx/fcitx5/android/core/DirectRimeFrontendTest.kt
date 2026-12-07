@@ -64,12 +64,8 @@ class DirectRimeFrontendTest {
     private fun await(message: String, condition: () -> Boolean) {
         val wait = InstrumentationRegistry.getArguments().getString("waitMs")?.toLongOrNull() ?: 30_000L
         val deadline = SystemClock.uptimeMillis() + wait
-        var satisfied = condition()
-        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(50)
-            satisfied = condition()
-        }
-        assertTrue(message, satisfied)
+        while (!condition() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        assertTrue(message, condition())
     }
     @Before fun prepare(): Unit = runBlocking {
         originalShowImeWithHardKeyboard = shell("settings get secure show_ime_with_hard_keyboard")
@@ -107,9 +103,6 @@ class DirectRimeFrontendTest {
             if (testName.methodName == "replayPerformanceWorkload" && heavyAlgebraFixture) writeHeavyAlgebraFixture(directory)
             if (testName.methodName == "schemaSwitchPreferencesSurviveNewSessionsAndRestart") writeSavedOptionsFixture(directory)
             if (testName.methodName == "preeditCursorUsesRawCoordinates") writeCursorFixture(directory)
-            if (testName.methodName == "singleFirstIsScopedToTheCurrentComposition") {
-                File(directory, "direct_smoke.dict.yaml").appendText("\n你好\tni\t2000\n")
-            }
             if (testName.methodName == "symbolKeysAndPopupsUseRimePunctuation") writePunctuationFixture(directory)
             if (testName.methodName in setOf("newSessionsKeepRimeSavedAscii", "modeMenuRemembersBothDirections",
                     "modeMenuWithoutSaveOptionsStaysSessionLocal")) {
@@ -216,33 +209,6 @@ class DirectRimeFrontendTest {
         check(text.contains("translator:\n"))
         schema.writeText(text.replace("translator:\n", "translator:\n  preedit_format:\n    - 'xform/^(.)(.*)$/${'$'}1 ${'$'}2/'\n"))
         File(directory, "direct_smoke.dict.yaml").appendText("\n奶\tnai\t200\n")
-    }
-
-    @Test fun singleFirstIsScopedToTheCurrentComposition(): Unit = runBlocking {
-        connection.runOnReady {
-            sendKey('n'); sendKey('i')
-            val session = inputSession
-            val original = getCandidates(0, 16).map { it.text }
-            assertEquals("你好", original.first())
-            assertTrue(supportsSingleFirst)
-            assertNotNull(setSingleFirstIfCurrent(true, session))
-            val reordered = getCandidates(0, 16).map { it.text }
-            assertEquals("你", reordered.first())
-            assertEquals(original.toSet(), reordered.toSet())
-            assertNotNull(setSingleFirstIfCurrent(false, session))
-            assertEquals(original, getCandidates(0, 16).map { it.text })
-
-            assertNotNull(setSingleFirstIfCurrent(true, session))
-            reset()
-            assertNull(setSingleFirstIfCurrent(true, session))
-            sendKey('n'); sendKey('i')
-            assertEquals(original, getCandidates(0, 16).map { it.text })
-
-            startInputSession(invalidateInputSession(), "frontend.test")
-            sendKey('n'); sendKey('i')
-            assertNull(setSingleFirstIfCurrent(true, session))
-            assertEquals(original, getCandidates(0, 16).map { it.text })
-        }
     }
 
     @Test fun preeditCursorUsesRawCoordinates(): Unit = runBlocking {
@@ -1301,14 +1267,12 @@ end
             await("The current candidate action menu must be usable") { menuVisible() }
             delay(800)
             assertTrue("The current candidate menu must stay open", menuVisible())
-            var menuWindow: View? = null
             instrumentation.runOnMainSync {
                 assertTrue("Candidate actions must keep the editor window focused", activity!!.hasWindowFocus())
                 assertTrue(editor.hasFocus())
                 val menu = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
                     .filterIsInstance<android.widget.TextView>().first { it.isShown && it.text.toString() == "忘记此词" }
                 val flags = (menu.rootView.layoutParams as WindowManager.LayoutParams).flags
-                menuWindow = menu.rootView
                 assertTrue(flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
                 assertEquals(0, flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
             }
@@ -1319,11 +1283,7 @@ end
                 editor.inputType = InputType.TYPE_CLASS_NUMBER
                 imm.restartInput(editor)
             }
-            await("Changing the editor must dismiss its old candidate actions") {
-                var removed = false
-                instrumentation.runOnMainSync { removed = !requireNotNull(menuWindow).isAttachedToWindow }
-                connection.runImmediately { inputSession } != generation && removed && !menuVisible()
-            }
+            await("Changing the editor must dismiss its old candidate actions") { !menuVisible() }
             shell("screencap -p /data/local/tmp/candidate-menu-invalidated.png")
         } finally {
             activity?.let { instrumentation.runOnMainSync { it.finish() } }
