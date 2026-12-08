@@ -578,8 +578,13 @@ class DirectRimeBackend(context: Context) : InputEngine {
         }
         // 翻页键。
         val direction = candidateWindowDirection(sym) ?: return false
-        // 到末页/首页边界时吞掉按键：不交回 rime，否则 rime 会从末页滚回第一页造成循环。
-        if (!candidateWindow.canTurn(direction)) return true
+        // 边界处理：
+        // - 首屏上翻时交回 rime，让 rime 把上翻键当作普通输入（走 rime 默认绑定）。
+        // - 末屏下翻时吞掉，避免 rime 从末页滚回第一页造成循环。
+        if (!candidateWindow.canTurn(direction)) {
+            if (direction < 0) return false
+            return true
+        }
         if (up) {
             interceptedPageKeys.remove(sym)
         } else {
