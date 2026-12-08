@@ -22,7 +22,10 @@ import org.robolectric.util.ReflectionHelpers
 /**
  * 翻页键拦截：前端接管 `, . [ ] - =` 与 PageUp/PageDown，按键不再交给 rime。
  *
- * 覆盖：翻页键被消费、窗口按可见格数前进/后退、第一窗与末尾交回 rime、普通按键重置窗口。
+ * 边界语义（a0a7903e）：首屏上翻交回 rime 走方案默认绑定；末屏下翻前端吞掉，
+ * 避免 rime 从末页滚回第一页造成循环。
+ *
+ * 覆盖：翻页键被消费、窗口按可见格数前进/后退、首屏上翻交回 rime、末屏下翻被吞、普通按键重置窗口。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class,
@@ -86,7 +89,7 @@ class CandidateWindowPagingTest {
         assertEquals(listOf(0, 1, 2, 3, 4), publishedIndexes())
     }
 
-    @Test fun pageDownAtTheEndFallsBackToRime() = runBlocking {
+    @Test fun pageDownAtTheEndIsSwallowedByFrontend() = runBlocking {
         backend.setCandidateWindowSlots(5)
         backend.sendKey('n'.code, 0u, 0, false, 0)
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
@@ -94,9 +97,11 @@ class CandidateWindowPagingTest {
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
         assertEquals(listOf(10), publishedIndexes())
 
+        // 末窗再按“下一页”：前端翻不动，吞掉按键不交回 rime，
+        // 避免 rime 从末页滚回第一页造成循环（见 a0a7903e）。
         native.keys.clear()
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
-        assertEquals("没有下一页时交回 rime", listOf(KEY_PERIOD), native.keys)
+        assertEquals("没有下一页时前端吞掉按键", emptyList<Int>(), native.keys)
         assertEquals(listOf(10), publishedIndexes())
     }
 
@@ -117,10 +122,11 @@ class CandidateWindowPagingTest {
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
         assertEquals("offset=6 末窗", listOf(6), publishedIndexes())
 
-        // 末窗再按“下一页”：交回 rime，rime 翻到 page=1（候选 4,5,6）。
+        // 末窗再按“下一页”：前端翻不动，吞掉按键不交回 rime，
+        // 避免 rime 从末页滚回第一页造成循环（见 a0a7903e）。
         native.keys.clear()
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
-        assertEquals("末窗翻不动，交回 rime", listOf(KEY_PERIOD), native.keys)
+        assertEquals("末窗翻不动，前端吞掉按键", emptyList<Int>(), native.keys)
         assertEquals("窗口仍停在 offset=6", listOf(6), publishedIndexes())
 
         // 按“上一页”：前端窗口 offset=6→3。
@@ -131,7 +137,7 @@ class CandidateWindowPagingTest {
         backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
         assertEquals("offset=0 第一窗", listOf(0, 1, 2), publishedIndexes())
 
-        // offset=0 再按“上一页”：交回 rime（rime 从 page=1 滚回 page=0）。
+        // offset=0 再按“上一页”：首屏上翻交回 rime（a0a7903e 新语义）。
         native.keys.clear()
         backend.sendKey(KEY_COMMA, 0u, 0, false, 0)
         assertEquals("offset=0 已无更早窗口，交回 rime", listOf(KEY_COMMA), native.keys)

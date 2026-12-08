@@ -137,9 +137,14 @@ class HorizontalCandidateComponent :
     /**
      * 一窗的容量（可见格数）。
      *
-     * 不能用“当前显示了几个”当容量：末页只剩 1–3 个会把窗口越缩越小。
-     * 只有一行**确实放不下**时才缩到实际可见数；全部放得下时按剩余空间估“还能多放几个”，
-     * 并且不允许低于上一次下发值（旋转/分屏后由溢出路径自然收缩）。
+     * 不能用“当前显示了几个”当容量：末页只剩 1–3 个、或某一行因为刚布局完还没把空格
+     * 量准（rowEnd 贴着右边界）时，按实际显示数会把窗口越缩越小，翻回首页也回不来。
+     * 容量只从两个可靠口径取：
+     * 1. 第一行**确实放不下**（可见数 < 本窗下发数）时缩到实际可见数；
+     * 2. 其余情况一律按「栏宽 / 最小格宽」实测满窗容量，再与上次下发值取大。
+     *
+     * 即：宽度变化（键盘动画、旋屏、分屏）只会让容量变窄一点（用同一宽度的实测值），
+     * 不会再把容量钉在「这一窗碰巧显示了几个」上。
      */
     private fun visibleWindowSlots(): Int {
         val size = adapter.candidates.size
@@ -148,22 +153,23 @@ class HorizontalCandidateComponent :
         if (width <= 0) return appliedWindowSlots
         val widthChanged = width != measuredSlotWidth
         measuredSlotWidth = width
-        val visible = firstRowVisibleSlotCount(size)
-        if (visible in 1 until size) {
-            // 宽度刚变过（键盘弹出动画、旋屏、分屏）时先不缩，等同一宽度下的下一次布局再确认；
-            // 否则首帧按动画中的窄宽度量出 5，就会把窗口定死在 5。
-            return if (widthChanged) max(size, appliedWindowSlots) else visible
-        }
         val divider = dividerDrawable.intrinsicWidth.coerceAtLeast(1)
         val minItem = max(layoutMinWidth, candidateItemMinWidth() + candidateItemHorizontalPadding() * 2) + divider
         if (minItem <= 0) return appliedWindowSlots
-        val rowEnd = (0 until layoutManager.childCount)
-            .mapNotNull { layoutManager.getChildAt(it)?.right }
-            .maxOrNull() ?: 0
-        val room = (view.width - view.paddingRight - rowEnd).coerceAtLeast(0)
-        val extra = room / minItem
-        if (extra > 0) return (size + extra).coerceIn(1, 10)
-        return max(size, appliedWindowSlots).coerceIn(1, 10)
+        // 满窗容量：按栏宽和最小格宽实测，与「本窗实际显示了几个」解耦。
+        // paddingRight 是栏内右边距；第一格左侧还会有一段左边距，实测口径比 rowEnd 估尾差
+        // 更稳（翻页布局完成时 rowEnd 常贴着右边界，估不出余量）。
+        val measuredMax = ((width - view.paddingRight) / minItem).coerceAtLeast(1)
+        val visible = firstRowVisibleSlotCount(size)
+        if (visible in 1 until size) {
+            // 第一行确实放不下：容量就是能放下的个数。宽度刚变过时先不缩，
+            // 等同一宽度下的下一次布局确认，避免键盘动画首帧的窄宽度把窗口定死。
+            return if (widthChanged) max(appliedWindowSlots.coerceAtLeast(1), measuredMax)
+            else max(visible, measuredMax.coerceAtMost(visible + 1))
+        }
+        // 全部放得下：容量按满窗实测；不允许比上次下发值小，旋屏/分屏缩窄由
+        // 下一个「visible < size」布局自然收缩。
+        return max(measuredMax, appliedWindowSlots).coerceIn(1, 10)
     }
 
     private fun pushWindowSlots() {
@@ -519,9 +525,11 @@ class HorizontalCandidateComponent :
                     }
                 }
                 refreshExpanded(cnt)
-                pushWindowSlots()
-                // 回填本窗实际显示数：下一窗起点按这个数推进，长词被挤掉的候选不丢不重复。
+                // 先回填本窗实际显示数，再推容量：两者在同一帧布局里完成，
+                // 顺序反过来会让容量测量基于上一窗的旧 displayed 口径。
+                // 下一窗起点按这个数推进，长词被挤掉的候选不丢不重复。
                 reportDisplayedIfChanged(cnt)
+                pushWindowSlots()
                 // Must not touch the adapter synchronously here: we are inside
                 // dispatchLayout, and any notify* crashes with "Cannot call this
                 // method while RecyclerView is computing a layout or scrolling"
