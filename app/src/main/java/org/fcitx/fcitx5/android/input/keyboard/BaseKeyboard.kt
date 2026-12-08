@@ -21,6 +21,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.InputType
 import android.text.TextUtils
 import android.util.SparseIntArray
 import android.view.Gravity
@@ -3484,20 +3485,44 @@ abstract class BaseKeyboard(
         keyCode: Int,
         scanCode: Int
     ) {
+        // Alt+字母（无其他修饰符）：终端类 app（Termux/nano）的 InputConnection
+        // 会把 sendKeyEvent 的 Alt+字母用字符映射表转成组合字符（如 Alt+N → ˜），
+        // 而非当快捷键。终端输入框 inputType 为 TYPE_NULL(0)，此时直接
+        // commitText(ESC+小写字母) 让 PTY 收到正确的转义序列。
+        val isAltOnly = modifiers.size == 1 && modifiers.first() == StickyModifier.Alt
+        val isLetter = keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z
+        val inputType = service.currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
+        val isTerminalLike = inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
+        if (isAltOnly && isLetter && isTerminalLike) {
+            val letter = (keyCode - KeyEvent.KEYCODE_A + 'a'.code).toChar()
+            service.commitStickyAltLetter("\u001b$letter")
+            return
+        }
+
+        // 绕过 Rime：粘滞修饰快捷键是给 app 用的（如 Squircle CE 的 Alt+N），
+        // Rime 偶尔返回 handled=true 会吞掉 KeyEvent 导致 app 收不到快捷键。
+        // 直接 sendKeyEvent 给 InputConnection，app 稳定接收。
         val held = mutableListOf<StickyShortcutEvent>()
         try {
-            for (event in stickyShortcutEvents(modifiers, keyCode, scanCode)) {
-                if (!event.down) continue
+            val downEvents = stickyShortcutEvents(modifiers, keyCode, scanCode).filter { it.down }
+            for ((index, event) in downEvents.withIndex()) {
                 if (!editor.isCurrent()) break
-                service.sendSimulatedKeyEvent(
-                    event.keyCode, event.scanCode, KeyEvent.ACTION_DOWN, fromMacro = true
+                if (index > 0) Thread.sleep(20)
+                service.sendStickyShortcutKeyEvent(
+                    event.keyCode, event.scanCode, KeyEvent.ACTION_DOWN
                 )
                 held += event
             }
+            if (held.isNotEmpty() && editor.isCurrent()) {
+                Thread.sleep(20)
+            }
         } finally {
-            held.asReversed().forEach {
-                service.releaseMacroKey(
-                    it.keyCode, it.scanCode, editor, cancelled = !editor.isCurrent()
+            for ((index, event) in held.asReversed().withIndex()) {
+                if (index > 0) Thread.sleep(20)
+                // 仅在输入框仍有效时发送 UP，避免向已切换的连接残留修饰符状态。
+                if (!editor.isCurrent()) break
+                service.sendStickyShortcutKeyEvent(
+                    event.keyCode, event.scanCode, KeyEvent.ACTION_UP
                 )
             }
         }

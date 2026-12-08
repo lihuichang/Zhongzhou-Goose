@@ -1841,6 +1841,61 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         return simulatedMetaState(keyCode) and shortcutModifiers == 0
     }
 
+    /**
+     * Send a simulated key event directly to the input connection, bypassing Rime.
+     * Used for sticky-modifier shortcuts so the app receives the modifier+key sequence
+     * immediately without Rime occasionally swallowing the event (handled=true).
+     */
+    public fun sendStickyShortcutKeyEvent(
+        keyCode: Int,
+        scanCode: Int,
+        action: Int,
+    ) {
+        if (action == KeyEvent.ACTION_DOWN) {
+            updateSimulatedModifierCount(keyCode, action)
+        } else if (action == KeyEvent.ACTION_UP) {
+            updateSimulatedModifierCount(keyCode, action)
+        }
+        val metaState = simulatedMetaState(keyCode)
+        val eventTime = SystemClock.uptimeMillis()
+        val event = KeyEvent(
+            eventTime,
+            eventTime,
+            action,
+            keyCode,
+            0,
+            metaState,
+            0, // deviceId: physical keyboard
+            scanCode,
+            KeyEvent.FLAG_FROM_SYSTEM,
+            InputDevice.SOURCE_KEYBOARD
+        )
+        val timestamp = cachedKeyEventIndex++
+        cachedKeyEvents.put(timestamp, event)
+        currentInputConnection?.sendKeyEvent(event)
+        if (KeyEvent.isModifierKey(keyCode)) {
+            when (action) {
+                KeyEvent.ACTION_DOWN -> lastMetaState = metaState
+                KeyEvent.ACTION_UP -> {
+                    currentInputConnection?.clearMetaKeyStates(lastMetaState xor metaState)
+                    lastMetaState = metaState
+                }
+            }
+        }
+        inputView?.clearKawaiiBarFocusAfterMacro()
+    }
+
+    /**
+     * Commit Alt+letter as an ESC-prefixed text sequence (e.g. ESC+n) directly to the input
+     * connection. Terminal apps (Termux/nano) interpret this as the Alt+n shortcut rather than
+     * a dead combining character.
+     */
+    public fun commitStickyAltLetter(text: String) {
+        Timber.v("commitStickyAltLetter: text=%s", text)
+        currentInputConnection?.commitText(text, 1)
+        inputView?.clearKawaiiBarFocusAfterMacro()
+    }
+
     public fun sendSimulatedKeyEvent(
         keyCode: Int,
         scanCode: Int,
