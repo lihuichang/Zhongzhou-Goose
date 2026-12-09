@@ -161,7 +161,10 @@ class JsVoicePluginsFragment : PaddingPreferenceFragment() {
     private fun selectAssistant() {
         val apps = JsAppSelection.available().sortedWith(compareBy({ it.first.label }, { it.second.label }, { it.first.id }))
         val current = JsAppSelection.preferred()
-        val selected = apps.indexOfFirst { it.first.id == current?.first?.id && it.second.id == current?.second?.id }
+        val selected = apps.indexOfFirst { (spec, app) ->
+            val preferred = current ?: return@indexOfFirst false
+            spec.id == preferred.first.id && app.id == preferred.second.id
+        }
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.js_app_preferred)
             .setSingleChoiceItems(apps.map { (spec, app) -> "${app.label}\n${spec.label} (${spec.id})" }.toTypedArray(), selected) { dialog, index ->

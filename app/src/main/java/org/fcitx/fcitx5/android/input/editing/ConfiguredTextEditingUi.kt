@@ -64,7 +64,7 @@ class ConfiguredTextEditingUi(
         key.longPressAction?.let { action ->
             button.setOnLongClickListener { onLayoutAction?.invoke(action); true }
         }
-        if (hasSwipeAction && swipeBehavior != null) {
+        if (swipeBehavior != null && hasSwipeAction) {
             button.swipeEnabled = true
             button.swipeThresholdY = context.dp(24).toFloat()
             button.onGestureListener = CustomGestureView.OnGestureListener { _, event ->

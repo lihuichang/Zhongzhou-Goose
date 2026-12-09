@@ -95,7 +95,15 @@ class KeystoreManager(
                 .apply {
                     if (biometric) {
                         setUserAuthenticationRequired(true)
-                        setUserAuthenticationValidityDurationSeconds(biometricValiditySeconds)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            setUserAuthenticationParameters(
+                                biometricValiditySeconds,
+                                KeyProperties.AUTH_BIOMETRIC_STRONG
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            setUserAuthenticationValidityDurationSeconds(biometricValiditySeconds)
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                             setInvalidatedByBiometricEnrollment(true)
                         }

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1090,6 +1091,7 @@ object VoiceInputProviderManager {
         logI("pre-roll capture started config=$preRollConfig")
     }
 
+    @OptIn(DelicateCoroutinesApi::class)
     private fun onProviderReady(
         service: FcitxInputMethodService,
         onLevel: (Int) -> Unit,
@@ -1244,6 +1246,7 @@ object VoiceInputProviderManager {
      * 队列已关闭（会话结束 / 队列被新一轮 onReady 替换）不算过载——这时丢包是既有设计
      * （见 [startCapture] 里对读取字段而非捕获 channel 的说明），保持原行为。
      */
+    @OptIn(DelicateCoroutinesApi::class)
     private fun offerAudioPacket(service: FcitxInputMethodService, packet: QueuedAudio, generation: Int) {
         val metrics = synchronized(preRollLock) {
             if (generation != sessionGeneration || voiceSessionTerminalized ||

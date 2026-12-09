@@ -6,6 +6,7 @@
 package org.fcitx.fcitx5.android.utils
 
 import android.app.Dialog
+import android.view.Window
 import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
 
@@ -13,8 +14,17 @@ import androidx.appcompat.app.AlertDialog
 internal fun Dialog.allowImeInput() {
     window?.apply {
         clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        enableImeResize()
     }
+}
+
+/**
+ * `SOFT_INPUT_ADJUST_RESIZE` 自 API 30 起标记弃用，但动态插入输入框的对话框仍需
+ * 该行为来让 IME 与内容一起调整布局。
+ */
+@Suppress("DEPRECATION")
+internal fun Window.enableImeResize() {
+    setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 }
 
 /**

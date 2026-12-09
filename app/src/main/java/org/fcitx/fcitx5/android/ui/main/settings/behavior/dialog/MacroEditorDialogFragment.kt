@@ -14,7 +14,6 @@ import android.content.Intent
 import android.content.DialogInterface
 import android.app.Dialog
 import android.os.Bundle
-import android.view.WindowManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -45,6 +44,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.FlowLayout
 import splitties.dimensions.dp
 import org.fcitx.fcitx5.android.utils.settingsColor
 import org.fcitx.fcitx5.android.utils.allowImeInput
+import org.fcitx.fcitx5.android.utils.enableImeResize
 
 /**
  * Macro editor shown as a Material dialog over the current editor page.
@@ -519,7 +519,7 @@ class MacroEditorDialogFragment : DialogFragment() {
         container.addView(footer, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val editorDialog = MaterialAlertDialogBuilder(requireContext()).setView(container).create()
         editorDialog.setCanceledOnTouchOutside(false)
-        editorDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        editorDialog.window?.enableImeResize()
         val eventType = requireArguments().getString(EXTRA_EVENT_TYPE)
             ?: getString(R.string.text_keyboard_layout_macro_tap_event)
         titleView.text = getString(R.string.macro_editor_title, eventType)

@@ -16,6 +16,7 @@ import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.textview.MaterialTextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.*
 import org.fcitx.fcitx5.android.R
@@ -32,6 +33,20 @@ class UserDataRestoreActivity : ComponentActivity() {
     private val ui = MainScope()
     private var report = ""
     private var working = true
+    private val saveDiagnostics = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri == null) {
+            showRecoveryError()
+        } else ui.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Cannot open diagnostics document"))
+                        .use { it.write(report.toByteArray()) }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { report += "\n\n${e}" }
+            showRecoveryError()
+        }
+    }
     private val restoreBackCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() = Unit
     }
@@ -102,27 +117,8 @@ class UserDataRestoreActivity : ComponentActivity() {
             .setPositiveButton(R.string.restore_retry) { _, _ ->
                 startActivity(Intent(this, UserDataRestoreActivity::class.java).putExtra("restore_error", report)); finish()
             }.setNeutralButton(R.string.restore_save_diagnostics) { _, _ ->
-                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE); type = "text/plain"; putExtra(Intent.EXTRA_TITLE, "rime-restore-recovery.txt")
-                }, 100)
+                saveDiagnostics.launch("rime-restore-recovery.txt")
             }.setNegativeButton(android.R.string.cancel) { _, _ -> finish() }.setCancelable(false).show()
-    }
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 100 && resultCode == RESULT_OK && data?.data != null) {
-            val uri = data.data!!
-            ui.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        (contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Cannot open diagnostics document"))
-                            .use { it.write(report.toByteArray()) }
-                    }
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { report += "\n\n${e}" }
-                showRecoveryError()
-            }
-        } else if (requestCode == 100) showRecoveryError()
     }
     private fun restart() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

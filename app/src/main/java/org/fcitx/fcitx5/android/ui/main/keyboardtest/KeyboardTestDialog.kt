@@ -4,12 +4,12 @@ package org.fcitx.fcitx5.android.ui.main.keyboardtest
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.ScrollView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import org.fcitx.fcitx5.android.utils.enableImeResize
 
 /** The host owns dismissal on stop; reopening always creates a fresh test editor. */
 internal class KeyboardTestDialog(context: Context) : BottomSheetDialog(context) {
@@ -31,7 +31,7 @@ internal class KeyboardTestDialog(context: Context) : BottomSheetDialog(context)
         behavior.skipCollapsed = true
         setOnShowListener {
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            window?.enableImeResize()
             panel.input.requestFocus()
             panel.input.post {
                 if (isShowing && panel.input.isAttachedToWindow) window?.let { host ->

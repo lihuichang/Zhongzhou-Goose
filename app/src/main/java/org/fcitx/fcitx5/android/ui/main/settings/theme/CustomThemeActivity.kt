@@ -506,7 +506,7 @@ class CustomThemeActivity : SettingsUiActivity() {
                 if (argbInputRef?.text?.toString() != text) {
                     internalTextUpdate = true
                     argbInputRef?.setText(text)
-                    argbInputRef?.setSelection(text?.length ?: 0)
+                    argbInputRef?.setSelection(text.length)
                     internalTextUpdate = false
                 }
             }
@@ -1257,9 +1257,9 @@ class CustomThemeActivity : SettingsUiActivity() {
             }
         }
         brightnessSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(bar: SeekBar) {}
-            override fun onStopTrackingTouch(bar: SeekBar) {}
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar) {}
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser && theme.backgroundImage != null) {
                     backgroundStates.updateState()
                     refreshSaveButtonState()
@@ -1267,9 +1267,9 @@ class CustomThemeActivity : SettingsUiActivity() {
             }
         })
         blurRadiusSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(bar: SeekBar) {}
-            override fun onStopTrackingTouch(bar: SeekBar) {}
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar) {}
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 updateBlurRadiusLabel(progress)
                 if (fromUser && theme.backgroundImage != null) {
                     backgroundStates.updateState()

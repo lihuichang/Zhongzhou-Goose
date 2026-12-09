@@ -303,7 +303,7 @@ class WanxiangUpdateActivity : SettingsUiActivity() {
                         append(Formatter.formatFileSize(this@WanxiangUpdateActivity, bytes.coerceAtLeast(0)))
                         if (percent != null) append(" / ").append(Formatter.formatFileSize(this@WanxiangUpdateActivity, total))
                         else append(" · ").append(getString(R.string.wanxiang_size_unknown))
-                        val speed = data?.getLong(WanxiangUpdateWorker.SPEED, 0) ?: 0
+                        val speed = data.getLong(WanxiangUpdateWorker.SPEED, 0)
                         if (speed > 0) append(" · ").append(getString(R.string.wanxiang_speed, Formatter.formatFileSize(this@WanxiangUpdateActivity, speed)))
                     }
                 }

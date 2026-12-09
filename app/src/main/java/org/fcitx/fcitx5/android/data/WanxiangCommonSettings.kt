@@ -82,7 +82,6 @@ internal class WanxiangCommonSettings(private val session: WanxiangAdvancedSessi
             Key.TIPS_DATABASE -> "lua/tips"
             Key.TIPS_KEY -> "comma"
             Key.MAIN_DICTIONARY -> "wanxiang"
-            else -> ""
         })
     }
 

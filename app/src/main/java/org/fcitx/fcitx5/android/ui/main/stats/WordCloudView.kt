@@ -166,7 +166,7 @@ class WordCloudView @JvmOverloads constructor(context: Context, attrs: Attribute
         super.onDraw(canvas)
         if (placements.isEmpty()) {
             paint.typeface = Typeface.DEFAULT
-            paint.textSize = 14 * resources.displayMetrics.scaledDensity
+            paint.textSize = sp(14f)
             paint.color = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
             val text = TextUtils.ellipsize(emptyText, paint, (width - paddingLeft - paddingRight - dp(20)).coerceAtLeast(0f), TextUtils.TruncateAt.END).toString()
             canvas.drawText(text, (width - paint.measureText(text)) / 2, (height - paint.ascent() - paint.descent()) / 2, paint)

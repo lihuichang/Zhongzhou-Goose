@@ -242,7 +242,7 @@ class RimeSchemeUpdateActivity : SettingsUiActivity() {
         when {
             error != null -> form.status.show(getString(R.string.scheme_update_failed), error, OperationStatusView.State.ERROR)
             submitting -> form.status.show(getString(R.string.scheme_update_preparing), state = OperationStatusView.State.WORKING)
-            active && info != null -> {
+            info != null && active -> {
                 val bytes = data?.getLong(RimeSchemeUpdateWorker.BYTES, 0) ?: 0
                 val total = data?.getLong(RimeSchemeUpdateWorker.TOTAL, 0) ?: 0
                 val speed = data?.getLong(RimeSchemeUpdateWorker.SPEED, 0) ?: 0

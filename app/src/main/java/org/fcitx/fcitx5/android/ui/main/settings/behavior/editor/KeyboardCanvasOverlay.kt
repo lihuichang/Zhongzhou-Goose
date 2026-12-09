@@ -70,6 +70,7 @@ internal class KeyboardCanvasOverlay(context: Context) : View(context) {
         override fun getVisibleVirtualViews(ids: MutableList<Int>) {
             ids.addAll(boundsProvider().indices)
         }
+        @Suppress("DEPRECATION")
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
             val key = boundsProvider().getOrNull(id)
             node.contentDescription = key?.let {

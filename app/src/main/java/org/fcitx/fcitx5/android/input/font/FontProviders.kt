@@ -5,6 +5,7 @@ package org.fcitx.fcitx5.android.input.font
 
 import android.content.Context
 import android.graphics.Typeface
+import android.util.TypedValue
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import kotlin.math.roundToInt
 
@@ -180,8 +181,11 @@ object FontProviders {
      * See [DEFAULT_COMMENT_FONT_SIZE] for the default size in sp.
      */
     fun commentFontSizePx(context: Context): Int =
-        (getFontSize(KEY_COMMENT_FONT, DEFAULT_COMMENT_FONT_SIZE) *
-            context.resources.displayMetrics.scaledDensity).roundToInt()
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            getFontSize(KEY_COMMENT_FONT, DEFAULT_COMMENT_FONT_SIZE),
+            context.resources.displayMetrics
+        ).roundToInt()
 
     /**
      * Preload fonts asynchronously. Call this before keyboard is shown.

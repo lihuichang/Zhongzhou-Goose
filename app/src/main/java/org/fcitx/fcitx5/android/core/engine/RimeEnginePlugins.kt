@@ -106,6 +106,8 @@ internal object RimeEnginePlugins {
         }.sorted().joinToString(":")
     }
 
+    // Bundle.get(String) 在 API 33 起弃用，但这里需要按运行时类型读取任意字段。
+    @Suppress("DEPRECATION")
     private fun Bundle.intValue(name: String): Int = when (val value = get(name)) {
         is Int -> value
         is String -> value.toIntOrNull()
@@ -115,6 +117,7 @@ internal object RimeEnginePlugins {
     private fun Bundle.stringValue(name: String, fallback: String = ""): String =
         stringValueOrNull(name)?.takeIf(String::isNotBlank) ?: fallback
 
+    @Suppress("DEPRECATION")
     private fun Bundle.stringValueOrNull(name: String): String? = when (val value = get(name)) {
         is String -> value
         null -> null

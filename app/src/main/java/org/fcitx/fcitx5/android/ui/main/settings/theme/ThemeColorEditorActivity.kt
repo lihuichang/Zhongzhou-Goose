@@ -313,7 +313,7 @@ class ThemeColorEditorActivity : SettingsUiActivity() {
             if (argbField.text?.toString() != text) {
                 internalTextUpdate = true
                 argbField.setText(text)
-                argbField.setSelection(text?.length ?: 0)
+                argbField.setSelection(text.length)
                 internalTextUpdate = false
             }
         }

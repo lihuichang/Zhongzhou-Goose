@@ -300,6 +300,8 @@ internal class LogSinkWriteQueue(
     private val reportDropped: (Long) -> Unit
 ) {
     private data class Work(val characters: Long, val action: () -> Unit)
+    // Kotlin 的 Any 不暴露 wait/notifyAll，这里的队列协调依赖 Java 对象的监视器方法。
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val lock = java.lang.Object()
     private val queue = ArrayDeque<Work>()
     private var queuedCharacters = 0L

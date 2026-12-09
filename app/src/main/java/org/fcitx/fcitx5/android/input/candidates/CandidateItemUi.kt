@@ -264,7 +264,7 @@ class CandidateItemUi(
         val typeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface)
         val sizePx = FontProviders.commentFontSizePx(ctx)
         val rendered = renderedCommentSignature
-        if (rendered?.first !== typeface || rendered?.second != sizePx) {
+        if (rendered == null || rendered.first !== typeface || rendered.second != sizePx) {
             renderCandidate(typeface, sizePx)
         }
     }

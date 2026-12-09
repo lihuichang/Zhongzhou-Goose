@@ -18,7 +18,7 @@ internal object AtomicFileMove {
             val toPath = File::class.java.getMethod("toPath")
             val move = Class.forName("java.nio.file.Files").getMethod("move", path, path, options.javaClass)
             val action: (File, File) -> Unit = { source, destination ->
-                try { move.invoke(null, toPath.invoke(source), toPath.invoke(destination), options); Unit }
+                try { move.invoke(null, toPath.invoke(source), toPath.invoke(destination), options) }
                 catch (error: InvocationTargetException) { throw error.targetException }
             }
             action

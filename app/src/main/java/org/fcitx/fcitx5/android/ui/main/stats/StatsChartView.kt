@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -156,14 +157,14 @@ class StatsChartView @JvmOverloads constructor(context: Context, attrs: Attribut
         contentDescription = listOf(accessibilityTitle.toString(), details).filter(String::isNotBlank).joinToString("\n")
     }
 
-    private fun lineHeight() = maxOf(dp(52), 36 * resources.displayMetrics.scaledDensity)
+    private fun lineHeight() = maxOf(dp(52), sp(36f))
     private fun rowHeight(row: List<HeatKey>) = dp((row.maxOf { it.height } * 0.7f).coerceIn(30f, 96f))
     private fun heatKeyInset() = dp(.5f)
     private fun heatTextInset() = dp(.5f)
     private fun chartInset() = if (keyboardMode && heatRows.isNotEmpty()) 0f else dp(2)
     private fun barHeight(entry: Entry, availableWidth: Float): Pair<Float, Boolean> {
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 13 * resources.displayMetrics.scaledDensity
+        paint.textSize = sp(13f)
         val numberWidth = paint.measureText(NumberFormat.getIntegerInstance().format(entry.count) + " · 100%")
         val stacked = numberWidth + minOf(paint.measureText(entry.label), dp(60)) + dp(12) > availableWidth
         return (if (stacked) maxOf(lineHeight(), paint.fontSpacing * 2 + dp(26)) else lineHeight()) to stacked
@@ -246,12 +247,12 @@ class StatsChartView @JvmOverloads constructor(context: Context, attrs: Attribut
             context.settingsColor(com.google.android.material.R.attr.colorSecondary), context.settingsColor(com.google.android.material.R.attr.colorTertiary))
         bars.forEachIndexed { index, bar ->
             paint.typeface = Typeface.DEFAULT
-            paint.textSize = 13 * resources.displayMetrics.scaledDensity
+            paint.textSize = sp(13f)
             paint.color = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
             val detail = barDetails[index]
             paint.textSize = detail.textSize
             val detailWidth = paint.measureText(detail.text)
-            paint.textSize = 13 * resources.displayMetrics.scaledDensity
+            paint.textSize = sp(13f)
             val labelWidth = if (bar.stacked) bar.bounds.width() else bar.bounds.width() - detailWidth - dp(12)
             val label = TextUtils.ellipsize(bar.label, paint, labelWidth.coerceAtLeast(0f), TextUtils.TruncateAt.END).toString()
             val baseline = bar.bounds.top - paint.fontMetrics.ascent
@@ -304,11 +305,11 @@ class StatsChartView @JvmOverloads constructor(context: Context, attrs: Attribut
     // The keyboard miniature keeps its type and geometry independent of settings font scale.
     // Frequency bars and the rest of the statistics page retain normal scalable typography.
     private fun minimumHeatTextSize() = dp(10)
-    private fun minimumFrequencyTextSize() = 10 * resources.displayMetrics.scaledDensity
+    private fun minimumFrequencyTextSize() = sp(10f)
 
     private fun layoutBarDetail(bar: Bar, total: Double): HeatText {
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 13 * resources.displayMetrics.scaledDensity
+        paint.textSize = sp(13f)
         val baseline = bar.bounds.top - paint.fontMetrics.ascent + if (bar.stacked) paint.fontSpacing else 0f
         val percentage = if (keyboardMode) keyboardPercentage(bar.count, total) else percentFormatter().format(bar.fraction)
         val raw = "${NumberFormat.getIntegerInstance().format(bar.count)} · $percentage"
@@ -388,13 +389,14 @@ class StatsChartView @JvmOverloads constructor(context: Context, attrs: Attribut
 
     private fun drawEmpty(canvas: Canvas) {
         paint.typeface = Typeface.DEFAULT
-        paint.textSize = 14 * resources.displayMetrics.scaledDensity
+        paint.textSize = sp(14f)
         paint.color = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
         val label = TextUtils.ellipsize(emptyText, paint, (width - paddingLeft - paddingRight).toFloat().coerceAtLeast(0f), TextUtils.TruncateAt.END).toString()
         canvas.drawText(label, (width - paint.measureText(label)) / 2, (height - paint.ascent() - paint.descent()) / 2, paint)
     }
 
     private fun dp(value: Int) = value * resources.displayMetrics.density
+    private fun sp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
     private fun dp(value: Float) = value * resources.displayMetrics.density
 }
 

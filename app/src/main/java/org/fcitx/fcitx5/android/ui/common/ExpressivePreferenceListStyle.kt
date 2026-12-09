@@ -184,7 +184,7 @@ class ExpressivePreferenceListStyle(
             view.background = null
             rowBackgrounds[view] = null
             view.clipToOutline = false
-            if (preference is PreferenceCategory) styleCategoryTitle(view)
+            styleCategoryTitle(view)
             return
         }
 

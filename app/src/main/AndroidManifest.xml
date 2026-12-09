@@ -71,7 +71,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.FcitxAppTheme"
         android:usesCleartextTraffic="true"
-        tools:replace="android:supportsRtl"
         tools:targetApi="33">
         <activity
             android:name=".ui.main.settings.behavior.UserDataRestoreActivity"

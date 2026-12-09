@@ -988,7 +988,7 @@ class AltTextKeyView(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
         fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
-        text = (def as? KeyDef.Appearance.AltText)?.altText2 ?: ""
+        text = def.altText2 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         setTextColor(
             resolveAltTextColor(
@@ -1010,7 +1010,7 @@ class AltTextKeyView(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
         fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
-        text = (def as? KeyDef.Appearance.AltText)?.altText3 ?: ""
+        text = def.altText3 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         setTextColor(
             resolveAltTextColor(
@@ -1226,7 +1226,7 @@ class AltTextKeyView(
                 topToTop = parentId
                 topToBottom = unset
                 bottomToBottom = unset
-                bottomToTop = bottomLabel!!.existingOrNewId
+                bottomToTop = bottomLabel.existingOrNewId
                 topMargin = vMargin
                 bottomMargin = 0
             } else {
@@ -1917,7 +1917,7 @@ class ImageAltTextKeyView(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
         fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
-        text = (def as? KeyDef.Appearance.ImageAltText)?.altText2 ?: ""
+        text = def.altText2 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         setTextColor(
             resolveAltTextColor(
@@ -1939,7 +1939,7 @@ class ImageAltTextKeyView(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
         fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
-        text = (def as? KeyDef.Appearance.ImageAltText)?.altText3 ?: ""
+        text = def.altText3 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         setTextColor(
             resolveAltTextColor(
