@@ -1442,7 +1442,7 @@
     <string name="password_vault_auth_biometric">生物认证</string>
     <string name="password_vault_auth_none_desc">不加密：以明文保存，触发时直接上屏，适合普通快捷短语。</string>
     <string name="password_vault_auth_key_only_desc">密钥认证：用本机 Keystore 密钥加密，触发时静默解密；本次输入会话内只解密一次。</string>
-    <string name="password_vault_auth_biometric_desc">生物认证：每次触发都要先通过指纹或面容验证；换生物特征后密文会失效。</string>
+    <string name="password_vault_auth_biometric_desc">生物认证：每次触发都要先通过指纹或面容验证；换生物特征后密文会失效，需提前导出备份。</string>
     <string name="password_vault_biometric_unavailable">当前设备未设置可用的生物识别，暂时无法使用生物认证。</string>
     <string name="password_vault_content">内容</string>
     <string name="password_vault_content_hint">触发时上屏的文本</string>
@@ -1477,5 +1477,5 @@
     <string name="password_vault_master_password_warning">主密码只用于加密此外层文件。强度越弱保护越差；忘记主密码将无法恢复备份。</string>
     <string name="password_vault_export_biometric_subtitle">导出前先解除本机密钥保护</string>
     <string name="password_vault_about">说明</string>
-    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于条目较多时对照翻页；不加密条目直接显示内容，密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；原 Keystore 密文不能跨设备使用。</string>
+    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于条目较多时对照翻页；不加密条目直接显示内容，密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；原 Keystore 密文不能跨设备使用。\n\n为确保备份安全，建议主密码长度 16 位及以上，包含大小写字母、数字、符号等所有组合！</string>
 </resources>
