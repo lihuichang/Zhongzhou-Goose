@@ -489,13 +489,13 @@ class DirectRimeBackend(context: Context) : InputEngine {
         )
         // Actions that do not carry a key (selection, option toggles, ...) restart the window at
         // the first page of whatever the engine now shows.
-        val effectiveWindow = window ?: candidateWindowSlots?.let { slots ->
+        val effectiveWindow = (window ?: candidateWindowSlots?.let { slots ->
             candidateWindow.setCapacity(slots)
             // rime 页内高亮槽位即窗首候选在 rime 页里的位置；窗口回到第一窗时以此为初始高亮。
             candidateWindow.onSnapshot(value.generation, pageCandidates(value), value.pageBase, !value.lastPage,
                 value.highlighted.coerceAtLeast(0))
             candidateWindow.window
-        }
+        })?.let(candidateWindow::presentationWindow)
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
             forceCandidates, statistics, statisticsKey, effectiveWindow,
@@ -654,7 +654,15 @@ class DirectRimeBackend(context: Context) : InputEngine {
      */
     private fun reportWindowDisplayed(n: Int) {
         val value = snapshot ?: return
+        val before = candidateWindow.window?.let(candidateWindow::presentationWindow)
         candidateWindow.reportDisplayed(n)
+        val after = candidateWindow.window?.let(candidateWindow::presentationWindow)
+        // 第一行没放下本窗全部候选时，hasNext 会翻转（仍可继续前翻），必须通知前端，
+        // 否则「下一页」看起来像没有下一页。
+        if (after != null && after != before) {
+            publish(value, window = after, forceCandidates = true,
+                windowHighlight = candidateWindow.highlightSlot())
+        }
     }
 
     /**
@@ -941,7 +949,19 @@ class DirectRimeBackend(context: Context) : InputEngine {
         // Read fresh output; never move raw input or replay a commit-bearing cached snapshot.
         act(13, forceCandidates = forceCandidates)
     }
-    override suspend fun offsetCandidatePage(delta: Int) { onOwner { repeat(kotlin.math.abs(delta).coerceAtMost(100)) { act(2, delta) } } }
+    override suspend fun offsetCandidatePage(delta: Int) {
+        onOwner {
+            // 前端按可见格数分页时，浮层候选窗的翻页箭头必须和按键翻页走同一个窗口状态机，
+            // 否则它只会去翻 rime 的页（见不到被换行裁掉的窗尾候选）。
+            if (candidateWindowSlots != null && delta != 0) {
+                repeat(kotlin.math.abs(delta).coerceAtMost(100)) {
+                    advanceCandidateWindow(if (delta > 0) 1 else -1)
+                }
+            } else {
+                repeat(kotlin.math.abs(delta).coerceAtMost(100)) { act(2, delta) }
+            }
+        }
+    }
     override suspend fun triggerCandidateListTabAction(id: Int) { performAction(if (id == -1) 7 else 4, id) }
     override suspend fun triggerCandidateListTabActionIfCurrent(target: CandidateTabActionTarget): Boolean =
         target.id >= -1 &&

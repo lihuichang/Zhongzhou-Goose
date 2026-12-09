@@ -45,6 +45,7 @@ import org.fcitx.fcitx5.android.input.candidates.CustomTypefaceSpan
 import org.fcitx.fcitx5.android.input.candidates.expanded.CandidateGenerationTracker
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateRefreshRequest
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
+import org.fcitx.fcitx5.android.input.candidates.expanded.expandedCandidateOffset
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.NeverFillWidth
@@ -289,6 +290,8 @@ class HorizontalCandidateComponent :
         lastPagedData = null
         appliedWindowSlots = 0
         measuredSlotWidth = 0
+        // 新会话后端也会清空本窗显示数，允许下一次布局重新回填。
+        lastReportedDisplayed = 0
         // 新会话（含 Rime 重启、切换输入法）的 generation 必须前进：否则即使新会话的候选
         // 内容与旧会话完全一样，(offset, generation) 也会与上次相同而被去重吞掉，展开面板
         // 会继续显示旧会话分页到的那一段候选。
@@ -332,9 +335,13 @@ class HorizontalCandidateComponent :
             }
             return
         }
-        // 展开面板只补“当前窗之后”的候选：起点 = 窗口全局起点 + 本窗实际显示个数。
-        // 不能用 childCount（会把被裁掉的子视图也算进去），也不能从窗口起点开始（会和候选栏重复一窗）。
-        val expandedOffset = (adapter.indexOffset + adapter.candidates.size).coerceAtLeast(0)
+        // 展开面板只补“当前窗之后”的候选：起点 = 窗口全局起点 + 本窗**实际可见**个数。
+        // 不能用 candidates.size：一窗按容量取了 N 个候选，候选较长时第一行只放得下 N-1 个，
+        // 末尾那个会换行被裁掉；按窗口候选数取起点会把它从展开面板里也跳过。
+        // firstRowVisibleSlotCount 与回填给后端的 displayed 同一口径。
+        val windowSize = adapter.candidates.size
+        val visibleCount = firstRowVisibleSlotCount(windowSize).takeIf { it > 0 } ?: windowSize
+        val expandedOffset = expandedCandidateOffset(adapter.indexOffset, windowSize, visibleCount)
         val request = ExpandedCandidateRefreshRequest(
             expandedOffset, candidateGeneration.value, FontProviders.fontGeneration,
         )
@@ -568,11 +575,12 @@ class HorizontalCandidateComponent :
                     }
                 }
                 refreshExpanded(cnt)
-                // 先回填本窗实际显示数，再推容量：两者在同一帧布局里完成，
-                // 顺序反过来会让容量测量基于上一窗的旧 displayed 口径。
-                // 下一窗起点按这个数推进，长词被挤掉的候选不丢不重复。
-                reportDisplayedIfChanged(cnt)
+                // 先推容量、再回填本窗实际显示数：两者走同一条有序队列。
+                // 后端在容量变化（setCapacity）时会把 displayed 清 0；若先回填再推容量，
+                // 回填值会被清掉，而首帧布局时 appliedWindowSlots 还是 0 会直接跳过回填，
+                // 结果后端一直拿不到 displayed，“翻到窗尾被裁掉的候选”就永远翻不过去。
                 pushWindowSlots()
+                reportDisplayedIfChanged(cnt)
                 // Must not touch the adapter synchronously here: we are inside
                 // dispatchLayout, and any notify* crashes with "Cannot call this
                 // method while RecyclerView is computing a layout or scrolling"
@@ -715,6 +723,8 @@ class HorizontalCandidateComponent :
                 }
                 appliedWindowSlots = 0
                 measuredSlotWidth = 0
+                // 宽度变化会重新下发容量，后端随即清空显示数，需要重新回填。
+                lastReportedDisplayed = 0
             }
         }.apply {
             id = R.id.candidate_view
@@ -843,6 +853,12 @@ class HorizontalCandidateComponent :
     ) {
         val sameWindow = adapter.indexOffset == base && adapter.total == total &&
             adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates) && !fontDataChanged()
+        // 换窗（新组字/翻页/容量重排）后后端会把本窗实际显示数清成 0，这里必须允许重新回填：
+        // 否则新窗可见数与上一窗相同时会被 reportDisplayedIfChanged 的去重吞掉，
+        // 后端只能退回按容量推进，跳过换行被裁掉的那个候选。
+        if (adapter.indexOffset != base || !adapter.candidates.contentEquals(candidates)) {
+            lastReportedDisplayed = 0
+        }
         lastRenderedFontGeneration = FontProviders.fontGeneration
         // 先推进 generation 再更新 adapter：adapter 的 notify 会触发一次布局，
         // 那次布局的 onLayoutCompleted 正是读取 generation 的地方。

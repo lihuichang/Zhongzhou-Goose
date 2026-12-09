@@ -160,6 +160,22 @@ class CandidateWindowController(initialCapacity: Int = DEFAULT_CAPACITY) {
         displayed = n.coerceAtMost(capacity)
     }
 
+    /** 本窗第一行实际可见的候选数；未回填或越界时按整窗。 */
+    private fun visibleCount(window: Window): Int =
+        displayed.takeIf { it in 1..window.items.size } ?: window.items.size
+
+    /** 本窗是否还有没被第一行放下的候选：窗口虽到底，仍可继续前翻。 */
+    private fun hasUnrenderedTail(window: Window): Boolean =
+        !window.hasNext && visibleCount(window) < window.items.size
+
+    /**
+     * 发布给前端的窗口：本窗第一行没放下全部候选时，`hasNext` 也要为 true。
+     *
+     * 否则「下一页」会被当成没有下一页（候选在窗口内却被换行裁掉，永远翻不到）。
+     */
+    fun presentationWindow(window: Window): Window =
+        if (hasUnrenderedTail(window)) window.copy(hasNext = true) else window
+
     /** 下一窗起点按「本窗实际显示数」推进；未回填时按容量估。 */
     private fun stepForward(fromOffset: Int): Int =
         fromOffset + (displayed.takeIf { it > 0 } ?: capacity)
@@ -168,7 +184,7 @@ class CandidateWindowController(initialCapacity: Int = DEFAULT_CAPACITY) {
     fun canTurn(direction: Int): Boolean {
         val window = current ?: return false
         if (pending != null) return false
-        if (direction > 0) return window.hasNext
+        if (direction > 0) return window.hasNext || hasUnrenderedTail(window)
         return window.offset > 0 || history.isNotEmpty()
     }
 
@@ -185,7 +201,7 @@ class CandidateWindowController(initialCapacity: Int = DEFAULT_CAPACITY) {
         require(direction == 1 || direction == -1) { "direction must be 1 or -1" }
         if (pending != null) return null
         val window = current ?: return null
-        if (direction > 0 && !window.hasNext) return null
+        if (direction > 0 && !window.hasNext && !hasUnrenderedTail(window)) return null
         if (direction < 0 && window.offset <= 0 && history.isEmpty()) return null
         previous = window
         val target: Int
@@ -242,7 +258,8 @@ class CandidateWindowController(initialCapacity: Int = DEFAULT_CAPACITY) {
         require(direction == 1 || direction == -1) { "direction must be 1 or -1" }
         val window = current ?: return MoveResult.Blocked
         if (pending != null) return MoveResult.Blocked
-        if (direction > 0 && highlightSlot < window.items.size - 1) {
+        val visible = visibleCount(window)
+        if (direction > 0 && highlightSlot < visible - 1) {
             highlightSlot++
             return MoveResult.Moved(highlightSlot)
         }

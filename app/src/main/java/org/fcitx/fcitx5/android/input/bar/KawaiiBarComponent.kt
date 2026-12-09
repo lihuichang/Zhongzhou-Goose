@@ -79,6 +79,7 @@ import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateStyle
+import org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.FlexboxExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.GridExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
@@ -204,6 +205,23 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private var clipboardTimeoutJob: Job? = null
     private var clipboardPreviewJob: Job? = null
     private var clipboardPreviewGeneration = 0L
+
+    // 展开候选窗复用同一个实例：每次点展开都新建窗口会在主线程重建视图（三个列表 + 右侧键盘），
+    // 展开动画期间就会掉帧。样式变更时重建。
+    private var expandedCandidateWindow: BaseExpandedCandidateWindow<*>? = null
+    private var expandedCandidateWindowStyle: ExpandedCandidateStyle? = null
+
+    private fun resolveExpandedCandidateWindow(): BaseExpandedCandidateWindow<*> {
+        val style = expandedCandidateStyle
+        expandedCandidateWindow?.takeIf { expandedCandidateWindowStyle == style }?.let { return it }
+        return when (style) {
+            ExpandedCandidateStyle.Grid -> GridExpandedCandidateWindow()
+            ExpandedCandidateStyle.Flexbox -> FlexboxExpandedCandidateWindow()
+        }.also {
+            expandedCandidateWindow = it
+            expandedCandidateWindowStyle = style
+        }
+    }
     private var inlineSuggestionJob: Job? = null
     private var inlineSuggestionGeneration = 0L
     private var scopeTornDown = false
@@ -884,12 +902,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private fun setExpandButtonToAttach() {
         candidateUi.expandButton.setOnClickListener {
             service.restoreVirtualKeyboardForKawaiiBarAction()
-            windowManager.attachWindow(
-                when (expandedCandidateStyle) {
-                    ExpandedCandidateStyle.Grid -> GridExpandedCandidateWindow()
-                    ExpandedCandidateStyle.Flexbox -> FlexboxExpandedCandidateWindow()
-                }
-            )
+            windowManager.attachWindow(resolveExpandedCandidateWindow())
         }
         candidateUi.expandButton.setIcon(R.drawable.ic_baseline_expand_more_24)
         candidateUi.expandButton.contentDescription = context.getString(R.string.expand_candidates_list)

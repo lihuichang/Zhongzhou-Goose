@@ -98,6 +98,21 @@ class ExpandedCandidateRefreshTest {
         assertFalse(ExpandedCandidateRefreshRequest.shouldEmit(fontChanged, fontChanged.copy()))
     }
 
+    // ---- 取数起点 ----
+
+    @Test
+    fun expandedOffsetSkipsOnlyTheVisiblePartOfTheWindow() {
+        // 窗口按容量取了 6 个，但第一行只放得下 5 个：第 6 个换行被裁掉，
+        // 展开面板必须从全局下标 5 开始，否则这个候选在候选栏和展开面板里都看不到。
+        assertEquals(5, expandedCandidateOffset(windowBase = 0, windowSize = 6, visibleCount = 5))
+        // 全部可见时起点就是窗口末尾。
+        assertEquals(6, expandedCandidateOffset(windowBase = 0, windowSize = 6, visibleCount = 6))
+        // 后续窗口：全局起点 + 可见数。
+        assertEquals(11, expandedCandidateOffset(windowBase = 6, windowSize = 6, visibleCount = 5))
+        // 可见数不超过窗口大小。
+        assertEquals(6, expandedCandidateOffset(windowBase = 0, windowSize = 6, visibleCount = 9))
+    }
+
     // ---- generation 计算 ----
 
     @Test

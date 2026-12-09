@@ -43,6 +43,16 @@ data class ExpandedCandidateRefreshRequest(
 }
 
 /**
+ * 展开面板的取数起点：当前窗全局起点 [windowBase] + 本窗第一行**实际可见**个数 [visibleCount]。
+ *
+ * 不能用窗口候选数 [windowSize]：一窗按容量取了 N 个候选，候选较长时第一行只放得下 N-1 个，
+ * 末尾那个会换行被裁掉。按窗口候选数取起点会把这个被裁掉的候选从展开面板里也跳过，
+ * 候选栏和展开面板里都看不到它。
+ */
+internal fun expandedCandidateOffset(windowBase: Int, windowSize: Int, visibleCount: Int): Int =
+    (windowBase + visibleCount.coerceIn(0, windowSize)).coerceAtLeast(0)
+
+/**
  * 候选数据的 generation（版本号）。
  *
  * 候选内容、引擎候选版本或输入会话变化时前进，供 [ExpandedCandidateRefreshRequest] 使用：

@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -103,6 +104,37 @@ class CandidateWindowPagingTest {
         backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
         assertEquals("没有下一页时前端吞掉按键", emptyList<Int>(), native.keys)
         assertEquals(listOf(10), publishedIndexes())
+    }
+
+    @Test fun clippedTailOfTheLastWindowStaysPageable() = runBlocking {
+        // 只有两个候选，一窗按容量取到 2 个，但第一行只放得下 1 个：
+        // 剩下的候选被换行裁掉，仍必须能翻过去，不能当成“没有下一页”。
+        native = PagedNative(generation, total = 2, pageSize = 2)
+        NativeTestShadow.delegate = native
+        backend.setCandidateWindowSlots(6)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        assertEquals(listOf(0, 1), publishedIndexes())
+
+        backend.reportCandidateWindowDisplayed(1)
+        assertTrue("第一行放不下窗尾候选时仍应有下一页", publishedHasNext())
+
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals("翻到被裁掉的窗尾候选", listOf(1), publishedIndexes())
+        assertFalse("末窗没有下一页", publishedHasNext())
+    }
+
+    @Test fun floatingNextArrowPagesClippedTail() = runBlocking {
+        // 浮层候选窗的「下一页」箭头走 offsetCandidatePage，也必须落在同一个窗口状态机上。
+        native = PagedNative(generation, total = 2, pageSize = 2)
+        NativeTestShadow.delegate = native
+        backend.setCandidateWindowSlots(6)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        backend.reportCandidateWindowDisplayed(1)
+        assertTrue(publishedHasNext())
+
+        backend.offsetCandidatePage(1)
+        assertEquals("箭头翻到被裁掉的窗尾候选", listOf(1), publishedIndexes())
+        assertFalse(publishedHasNext())
     }
 
     @Test fun boundaryPageTurnSyncsRimePageIntoWindow() = runBlocking {
@@ -249,6 +281,12 @@ class CandidateWindowPagingTest {
         val state: DirectRimePublicationState = ReflectionHelpers.getField(backend, "publicationState")
         val event = ReflectionHelpers.getField<FcitxEvent<*>>(state, "candidateEventCached")
         return (event as FcitxEvent.PagedCandidateEvent).data.cursorIndex
+    }
+
+    private fun publishedHasNext(): Boolean {
+        val state: DirectRimePublicationState = ReflectionHelpers.getField(backend, "publicationState")
+        val event = ReflectionHelpers.getField<FcitxEvent<*>>(state, "candidateEventCached")
+        return (event as FcitxEvent.PagedCandidateEvent).data.hasNext
     }
 
     /** 一个带全局候选表的假原生；翻页键由前端拦截，所以它从不换页。 */

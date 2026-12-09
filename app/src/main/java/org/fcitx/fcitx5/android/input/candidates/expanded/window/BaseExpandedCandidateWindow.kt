@@ -12,6 +12,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.recyclerview.widget.RecyclerView
+import androidx.transition.Fade
+import androidx.transition.Transition
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -82,7 +84,11 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     abstract fun onCreateCandidateLayout(): ExpandedCandidateLayout
 
+    /** 复用同一个窗口实例时只构建一次视图，避免每次展开都在主线程重建三个列表和右侧键盘。 */
+    private var cachedView: View? = null
+
     final override fun onCreateView(): View {
+        cachedView?.let { return it }
         candidateLayout = onCreateCandidateLayout().apply {
             scrollableTabs.apply {
                 adapter = tabsAdapter
@@ -93,7 +99,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
                 layoutManager = verticalLayoutManager()
             }
         }
-        return candidateLayout
+        return candidateLayout.also { cachedView = it }
     }
 
     private val keyActionListener = KeyActionListener { it, source ->
@@ -168,8 +174,20 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     abstract fun nextPage()
 
+    /**
+     * 展开面板用淡入而不是默认的从上向下滑动。
+     *
+     * 默认的 [org.fcitx.fcitx5.android.input.wm.InputWindow.enterAnimation] 会把整块面板从顶部滑入：
+     * 面板背景在部分主题（开启按键边框）下是透明的，滑入过程中右下角回车键（强调色方块）会
+     * 扫过候选栏下方按键之间的空隙，看起来像是“两个按钮中间闪过一个回车色的框”。
+     * 淡入不会移动面板内容，不会产生这个残影。
+     */
+    override fun enterAnimation(lastWindow: InputWindow): Transition? = Fade()
+
     override fun onAttached() {
         IconThemeManager.addOnChangedListener(iconThemeListener)
+        // 视图与列表数据会在多次展开之间复用，每次展开都从本窗第一个候选开始。
+        candidateLayout.resetPosition()
         bar.expandButtonStateMachine.push(ExpandedCandidatesAttached)
         candidateLayout.embeddedKeyboard.also {
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
@@ -177,6 +195,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
             it.keyActionListener = keyActionListener
         }
         updateTabs(fcitx.runImmediately { inputPanelCached.tabs })
+        // 先用已回放的取数请求对齐分页起点，再启动 Pager。
+        // 否则 Pager 会先按默认 offset=0 取一页（候选栏里已经显示的那几个候选），
+        // 下一帧再切到真正的起点，展开瞬间就会先闪出一帧不该出现在这里的候选框。
+        horizontalCandidate.expandedCandidateRefresh.replayCache
+            .lastOrNull()
+            ?.takeIf { it.offset >= 0 }
+            ?.let { adapter.refreshWithOffset(it.offset, it.generation) }
         offsetJob = service.lifecycleScope.launch {
             // replay 会补发最近一次请求，所以面板构造时就能拿到当前窗口；
             // 后续请求由候选版本、取数起点或字体代次变化触发；
