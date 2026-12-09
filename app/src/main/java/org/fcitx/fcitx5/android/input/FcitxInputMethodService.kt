@@ -230,6 +230,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private lateinit var decorView: View
     private lateinit var contentView: FrameLayout
     internal var inputView: InputView? = null
+
+    /** 已被加密短语 chip 消费按下事件的硬件键，抬起时同样吞掉，避免 Rime 收到孤立的抬键。 */
+    private val passwordChipConsumedKeyUps = HashSet<Int>()
     internal var candidatesView: CandidatesView? = null
 
     private val navbarMgr = NavigationBarManager()
@@ -1151,6 +1154,15 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleArrowKey(keyCode: Int) {
+        // 备注 chip 激活时，左右键先用于 chip 选择，不再移动编辑器光标。
+        val passwordDelta = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> 0
+        }
+        if (passwordDelta != 0 && inputView?.handlePasswordChipHorizontal(passwordDelta) == true) {
+            return
+        }
         if (jsAppInputConnection != null) { sendDownUpKeyEvents(keyCode); return }
         val ic = currentInputConnection ?: run {
             sendDownUpKeyEvents(keyCode)
@@ -1198,8 +1210,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
      * the same ordered engine queue as keys and returns that job. A macro coroutine can then
      * [kotlinx.coroutines.joinAll] the job so a later step (e.g. a Tap LEFT) cannot overtake an
      * earlier Text step that was still queued. Returns null when the queue is unavailable.
+     *
+     * [commitComposition] 为 false 时只丢弃当前预编辑、不再先选首候选或原样上屏，
+     * 供加密短语这类「用触发文本替换编码」的场景使用。
      */
-    fun commitMacroText(text: String): Job? {
+    fun commitMacroText(text: String, commitComposition: Boolean = true): Job? {
         val diagnostic = org.fcitx.fcitx5.android.core.InputDiagnostics.serviceTask("macro-commit")
         val job = fcitx.lifecycleScope.launch(
             context = (fcitx.interactiveDispatcher ?: EmptyCoroutineContext) + (diagnostic ?: EmptyCoroutineContext),
@@ -1210,7 +1225,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 fcitx.runOnReady {
                     // commitAndReset equivalent: commit any active composition before inserting.
                     // Runs on the engine (owner) thread like the regular CommitAction path.
-                    if (clientPreeditCached.isNotEmpty() || inputPanelCached.preedit.isNotEmpty()) {
+                    if (commitComposition &&
+                        (clientPreeditCached.isNotEmpty() || inputPanelCached.preedit.isNotEmpty())
+                    ) {
                         if (inputMethodEntryCached.languageCode.startsWith("zh")) select(0) else finishComposing()
                     }
                     reset()
@@ -1231,6 +1248,36 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             return null
         }
         return job
+    }
+
+    /**
+     * 等待输入法重新附着到认证前的编辑器。
+     *
+     * 生物认证需要透明 Activity，期间输入法可能被系统解绑，`currentInputConnection` 不可用；
+     * 包名、fieldId 或 inputType 任一不一致都返回 false，避免把密码提交到同应用的其它输入框。
+     */
+    suspend fun awaitEditorReadyForCommit(
+        expectedPackage: String?,
+        expectedFieldId: Int? = null,
+        expectedInputType: Int? = null,
+        timeoutMs: Long = 2000L
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            val info = currentInputEditorInfo
+            val connected = currentInputConnection != null || jsAppInputConnection != null
+            val sameEditor = expectedPackage == null || (
+                info != null &&
+                    info.packageName == expectedPackage &&
+                    (expectedFieldId == null || info.fieldId == expectedFieldId) &&
+                    (expectedInputType == null || info.inputType == expectedInputType)
+                )
+            if (connected && sameEditor) {
+                return true
+            }
+            if (SystemClock.uptimeMillis() >= deadline) return false
+            delay(40L)
+        }
     }
 
     // A true InputConnection return value acknowledges the request, not that a
@@ -1987,6 +2034,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (dispatchDialogKeyEvent(event)) return true
+        if (handlePasswordChipHardwareKey(keyCode)) {
+            passwordChipConsumedKeyUps.add(keyCode)
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_CAPS_LOCK) {
             simulatedCapsLockPressed = true
             simulatedCapsLockPressedFromMacro = false
@@ -2009,6 +2060,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (dispatchDialogKeyEvent(event)) return true
+        if (passwordChipConsumedKeyUps.remove(keyCode)) return true
         if (keyCode == KeyEvent.KEYCODE_CAPS_LOCK) {
             val old = simulatedCapsLockOn
             simulatedCapsLockOn = event.isCapsLockOn
@@ -2020,6 +2072,15 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
         }
         return forwardKeyEvent(event) || super.onKeyUp(keyCode, event)
+    }
+
+    private fun handlePasswordChipHardwareKey(keyCode: Int): Boolean {
+        val delta = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> return false
+        }
+        return inputView?.handlePasswordChipHorizontal(delta) == true
     }
 
     public fun sendSimulatedCapsLockTapFromMacro() {

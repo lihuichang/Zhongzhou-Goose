@@ -81,6 +81,10 @@ class HorizontalCandidateComponent :
     private var candidateIndexBadgePosition = candidateIndexBadgePositionPref.getValue()
     private var candidateIndexBadgeContent = candidateIndexBadgeContentPref.getValue()
     private var adapterCreated = false
+
+    /** 加密短语 chip 获得焦点时，Rime 候选高亮必须让位，避免同时高亮两处。 */
+    private var passwordChipSelected = false
+    private var lastRimeEffectiveActiveIndex = -1
     private val maxSpanCountPref by lazy {
         AppPrefs.getInstance().keyboard.run {
             if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
@@ -438,6 +442,44 @@ class HorizontalCandidateComponent :
         }
     }
 
+    /** Rime 光标是否位于候选列表起点（长列表模式下无光标信息时按起点处理）。 */
+    val isRimeCursorAtStart: Boolean
+        get() = if (lastPagedData != null) lastPagedCursor <= 0 else true
+
+    /** 加密短语 chip 获得/失去焦点时切换 Rime 候选高亮，保证任何时刻只有一处高亮。 */
+    fun setPasswordChipSelected(selected: Boolean) {
+        if (passwordChipSelected == selected) return
+        passwordChipSelected = selected
+        if (!adapterCreated) return
+        val target = if (selected) {
+            -1
+        } else {
+            (lastRimeEffectiveActiveIndex.takeIf { it >= 0 }
+                ?: if (adapter.candidates.isNotEmpty()) 0 else -1).also {
+                lastRimeEffectiveActiveIndex = it
+            }
+        }
+        if (adapter.candidates.isNotEmpty()) {
+            updateCandidates(adapter.candidates, adapter.total, target, adapter.indexOffset)
+        } else {
+            adapter.updateActiveIndex(target)
+        }
+        lastRenderedActiveIndex = target
+    }
+
+    /**
+     * Rime 光标被外部按键移走时调用：只清除 chip 选中标志，不立即用旧快照重绘。
+     * 调用方（分页更新）随后会用新快照和 Rime 光标重新渲染。
+     */
+    fun onRimeCursorMovedExternally() {
+        passwordChipSelected = false
+    }
+
+    fun handlePasswordChipSpace(): Boolean = bar.handlePasswordChipSpace()
+
+    fun handlePasswordChipHorizontal(delta: Int): Boolean =
+        bar.handlePasswordChipHorizontal(delta, isRimeCursorAtStart)
+
     fun setCandidateIndexBadgePosition(position: CandidateIndexBadgePosition) {
         if (candidateIndexBadgePosition == position) return
         candidateIndexBadgePosition = position
@@ -472,6 +514,7 @@ class HorizontalCandidateComponent :
                 holder.itemView.setOnClickListener {
                     val target = holder.selectionFor(adapter.candidates.getOrNull(holder.bindingAdapterPosition))
                         ?: return@setOnClickListener
+                    bar.onRimeCandidatePicked()
                     service.postCandidateSelection(target)
                 }
                 holder.itemView.setOnLongClickListener {
@@ -694,8 +737,13 @@ class HorizontalCandidateComponent :
         val update = Runnable {
             pendingLegacyCandidateUpdate = null
             // CandidateListEvent doesn't provide cursor info; the cursor is at 0 by default.
-            updateCandidates(candidates, total, if (highlightFirstCandidate) 0 else -1,
-                candidates.firstOrNull()?.selectionTarget?.index ?: 0)
+            val legacyActiveIndex = if (highlightFirstCandidate) 0 else -1
+            lastRimeEffectiveActiveIndex = legacyActiveIndex
+            updateCandidates(
+                candidates, total,
+                if (passwordChipSelected) -1 else legacyActiveIndex,
+                candidates.firstOrNull()?.selectionTarget?.index ?: 0
+            )
         }
         pendingLegacyCandidateUpdate = update
         // Run synchronously when already on the main thread to avoid an extra frame delay;
@@ -725,12 +773,18 @@ class HorizontalCandidateComponent :
 
         val isNewFirstPageSnapshot =
             !data.hasPrev && !candidates.contentEquals(lastPagedCandidatesSnapshot)
+        val previousCursor = lastPagedCursor
         if (isNewFirstPageSnapshot) {
             // 开启偏好：新组字首窗直接高亮窗首；关闭偏好：等用户移动方向键/翻页后再亮。
             highlightMovedInCurrentComposition = highlightFirstCandidate
             // Reset movement baseline for the new snapshot to avoid false positive move detection.
             lastPagedCursor = normalizedCursor
             lastPagedHasPrev = data.hasPrev
+        }
+
+        // 方向键/翻页把 Rime 光标移走后，chip 让回高亮；自己的左右键在 chip 区间内不会改动 Rime 光标。
+        if (!isNewFirstPageSnapshot && previousCursor >= 0 && normalizedCursor != previousCursor) {
+            bar.onRimeCursorChanged()
         }
 
         if (!highlightMovedInCurrentComposition && !isNewFirstPageSnapshot) {
@@ -755,7 +809,7 @@ class HorizontalCandidateComponent :
 
         val samePresentation =
             candidates.contentEquals(lastRenderedCandidatesSnapshot) &&
-            effectiveActiveIndex == lastRenderedActiveIndex &&
+            (if (passwordChipSelected) -1 else effectiveActiveIndex) == lastRenderedActiveIndex &&
             !fontDataChanged()
 
         // Keep direct array references as snapshots; contentEquals avoids the
@@ -764,17 +818,21 @@ class HorizontalCandidateComponent :
         lastPagedCursor = normalizedCursor
         lastPagedHasPrev = data.hasPrev
         lastRenderedCandidatesSnapshot = candidates
-        lastRenderedActiveIndex = effectiveActiveIndex
+        lastRimeEffectiveActiveIndex = effectiveActiveIndex
+        val renderedActiveIndex = if (passwordChipSelected) -1 else effectiveActiveIndex
+        lastRenderedActiveIndex = renderedActiveIndex
 
         val base = candidates.firstOrNull()?.selectionTarget?.index ?: 0
         if (samePresentation && adapter.updateSelectionTargets(candidates, base)) {
             // A lazy tail may change while this visible page stays identical.
             // Advance its load version and click targets without re-binding text.
             if (candidateGeneration.onCandidates(candidates, -1)) refreshExpanded(view.childCount)
-            if (pendingEnsureVisible != null) pendingEnsureVisible = Triple(candidates, -1, effectiveActiveIndex)
+            if (pendingEnsureVisible != null) {
+                pendingEnsureVisible = Triple(candidates, -1, renderedActiveIndex)
+            }
             return
         }
-        updateCandidates(candidates, -1, effectiveActiveIndex, base)
+        updateCandidates(candidates, -1, renderedActiveIndex, base)
     }
 
     private fun updateCandidates(

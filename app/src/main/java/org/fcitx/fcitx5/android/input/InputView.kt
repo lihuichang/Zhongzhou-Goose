@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -21,11 +22,15 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
+import com.google.android.material.textview.MaterialTextView
 import android.graphics.Outline
 import android.graphics.Point
 import android.os.Build
@@ -41,6 +46,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.core.view.doOnNextLayout
@@ -1621,6 +1628,25 @@ class InputView(
         // 浮动形态下卡片自带 10dp 圆角，编码区的反向弧要按两者较大值收口。
         cardTopRadiusProvider = { cardTopCornerRadiusPx }
     }
+    private val passwordChipRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val horizontal = context.dp(8)
+        setPadding(horizontal, 0, horizontal, 0)
+    }
+    private val passwordChipScroll = HorizontalScrollView(context).apply {
+        visibility = View.GONE
+        isHorizontalScrollBarEnabled = false
+        clipChildren = true
+        clipToPadding = true
+        addView(
+            passwordChipRow,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
     private val auxBarContainer = FlexboxLayout(context).apply {
         flexWrap = FlexWrap.WRAP
         alpha = 0.8f
@@ -2853,6 +2879,14 @@ class InputView(
             auxBarRectForRegion = auxRect
         }
 
+        // chip 与预编辑共用一行，预编辑隐藏时也要让 chip 区域可点击。
+        var passwordChipRectForRegion: Rect? = null
+        if (passwordChipScroll.visibility == View.VISIBLE) {
+            val chipRect = Rect()
+            passwordChipScroll.getHitRect(chipRect)
+            passwordChipRectForRegion = chipRect
+        }
+
         if (floatingRightHandle.visibility == View.VISIBLE) {
             val handleRect = Rect()
             floatingRightHandle.getHitRect(handleRect)
@@ -2918,6 +2952,9 @@ class InputView(
         if (auxBarRectForRegion != null) {
             outRegion.op(auxBarRectForRegion, Region.Op.UNION)
         }
+        if (passwordChipRectForRegion != null) {
+            outRegion.op(passwordChipRectForRegion, Region.Op.UNION)
+        }
     }
 
     private fun auxBarContentWidth(): Int {
@@ -2970,6 +3007,18 @@ class InputView(
                     auxLocation[1] + auxBarScrollView.height
                 )
             }
+        }
+
+        var passwordChipRectForRegion: Rect? = null
+        if (passwordChipScroll.visibility == View.VISIBLE) {
+            val chipLocation = IntArray(2)
+            passwordChipScroll.getLocationInWindow(chipLocation)
+            passwordChipRectForRegion = Rect(
+                chipLocation[0],
+                chipLocation[1],
+                chipLocation[0] + passwordChipScroll.width,
+                chipLocation[1] + passwordChipScroll.height
+            )
         }
 
         if (oneHandHandle.visibility == View.VISIBLE) {
@@ -3064,6 +3113,9 @@ class InputView(
         }
         if (auxBarRectForRegion != null) {
             outRegion.op(auxBarRectForRegion, Region.Op.UNION)
+        }
+        if (passwordChipRectForRegion != null) {
+            outRegion.op(passwordChipRectForRegion, Region.Op.UNION)
         }
     }
 
@@ -3380,6 +3432,11 @@ class InputView(
             bottomMargin = dp(2)
         })
         add(preedit.ui.root, lParams(matchParent, wrapContent) {
+            bottomToTop = keyboardView.id
+            centerHorizontally()
+        })
+        // 加密短语 chip 与预编辑共用键盘上方这一行，不占用候选栏宽度，避免挤掉 Rime 候选。
+        add(passwordChipScroll, lParams(matchParent, wrapContent) {
             bottomToTop = keyboardView.id
             centerHorizontally()
         })
@@ -3727,6 +3784,96 @@ class InputView(
         if (focusChangeResetKeyboard || !restarting) {
             windowManager.attachWindow(KeyboardWindow)
         }
+    }
+
+    /** 候选栏上方的加密短语 chip 视图描述。 */
+    data class PasswordChipSpec(
+        val label: String,
+        @param:DrawableRes val iconRes: Int,
+        val selected: Boolean
+    )
+
+    /**
+     * 显示加密短语 chip。chip 条与预编辑共用键盘上方一行，不占候选栏宽度，
+     * 因此 Rime 候选数量与没有 chip 时完全一致。
+     */
+    fun showPasswordChips(chips: List<PasswordChipSpec>, onPick: (Int) -> Unit) {
+        if (chips.isEmpty()) {
+            hidePasswordChips()
+            return
+        }
+        passwordChipRow.removeAllViews()
+        chips.forEachIndexed { index, spec ->
+            passwordChipRow.addView(
+                createPasswordChip(spec, index, onPick),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = context.dp(4) }
+            )
+        }
+        passwordChipScroll.visibility = View.VISIBLE
+        preedit.setPasswordChipsVisible(true)
+        // 方向键切换选中后，把当前 chip 滚入可视区域。
+        val selectedIndex = chips.indexOfFirst { it.selected }
+        if (selectedIndex >= 0) {
+            passwordChipScroll.post {
+                passwordChipRow.getChildAt(selectedIndex)?.let {
+                    it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), false)
+                }
+            }
+        }
+    }
+
+    fun hidePasswordChips() {
+        if (passwordChipScroll.visibility == View.GONE && passwordChipRow.childCount == 0) return
+        passwordChipRow.removeAllViews()
+        passwordChipScroll.visibility = View.GONE
+        preedit.setPasswordChipsVisible(false)
+    }
+
+    /** 左右方向键交给加密短语 chip 选择；返回 true 表示已消费。 */
+    fun handlePasswordChipHorizontal(delta: Int): Boolean =
+        kawaiiBar.handlePasswordChipHorizontal(delta, horizontalCandidate.isRimeCursorAtStart)
+
+    private fun createPasswordChip(
+        spec: PasswordChipSpec,
+        index: Int,
+        onPick: (Int) -> Unit
+    ): View = MaterialTextView(context).apply {
+        text = spec.label
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
+        maxWidth = context.dp(160)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextColor(theme.keyTextColor)
+        // 每次选中变化都会重建 chip，直接按选中状态取色，确保高亮可见。
+        setTypeface(typeface, if (spec.selected) Typeface.BOLD else Typeface.NORMAL)
+        val horizontal = context.dp(8)
+        val vertical = context.dp(3)
+        setPadding(horizontal, vertical, horizontal, vertical)
+        val shape = GradientDrawable().apply {
+            cornerRadius = context.dp(8).toFloat()
+            setColor(
+                if (spec.selected) theme.genericActiveBackgroundColor else theme.keyPressHighlightColor
+            )
+        }
+        background = RippleDrawable(
+            ColorStateList.valueOf(theme.keyPressHighlightColor),
+            shape,
+            null
+        )
+        compoundDrawablePadding = context.dp(4)
+        ContextCompat.getDrawable(context, spec.iconRes)?.mutate()?.let { icon ->
+            val size = context.dp(16)
+            icon.setBounds(0, 0, size, size)
+            icon.setTint(theme.keyTextColor)
+            setCompoundDrawablesRelative(icon, null, null, null)
+        }
+        isSelected = spec.selected
+        isClickable = true
+        isFocusable = false
+        setOnClickListener { onPick(index) }
     }
 
     override fun onStartHandleFcitxEvent() {

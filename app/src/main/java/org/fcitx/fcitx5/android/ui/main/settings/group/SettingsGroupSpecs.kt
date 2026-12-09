@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.ui.main.password.PasswordVaultActivity
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
@@ -185,6 +186,12 @@ object SettingsGroupSpecs {
                         R.drawable.ic_baseline_extension_24,
                         JsVoicePluginsActivity::class.java,
                         R.string.js_voice_plugins_summary
+                    ),
+                    SettingsGroupEntry.activity(
+                        R.string.password_vault_title,
+                        R.drawable.ic_baseline_lock_24,
+                        PasswordVaultActivity::class.java,
+                        R.string.password_vault_summary
                     ),
                     SettingsGroupEntry.activity(
                         R.string.stats_title,

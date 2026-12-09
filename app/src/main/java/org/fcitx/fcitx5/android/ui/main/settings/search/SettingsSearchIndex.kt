@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
+import org.fcitx.fcitx5.android.ui.main.password.PasswordVaultActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
 /**
@@ -298,6 +299,11 @@ object SettingsSearchIndex {
         }
 
     private fun buildEntries(context: Context): List<SettingsSearchEntry> = listOf(
+        SettingsSearchEntry(
+            R.string.password_vault_title, P_CONVENIENCE,
+            listOf("password", "密码", "加密短语", "快捷短语", "短语", "密码库", "vault"),
+            activityClass = PasswordVaultActivity::class.java
+        ),
         SettingsSearchEntry(
             R.string.stats_title, P_CONVENIENCE,
             listOf("统计", "字词云", "词云", "字云", "热力", "速度", "statistics", "word cloud"),

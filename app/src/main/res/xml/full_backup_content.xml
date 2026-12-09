@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- An include makes every other file/database/external path ineligible. -->
+    <!--
+        An include makes every other file/database/external path ineligible.
+        The password vault lives in noBackupFilesDir/password_vault, which Android
+        never backs up; the include-only rule keeps every other path out as well.
+    -->
     <include domain="sharedpref" path="system_backup_ui.xml" />
 </full-backup-content>

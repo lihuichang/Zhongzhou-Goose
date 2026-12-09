@@ -3633,6 +3633,22 @@ abstract class BaseKeyboard(
                             if (index < macroAction.steps.lastIndex) delay(50)
                         }
                         is MacroStep.Tap -> {
+                            // 备注 chip 激活时，布局里的 ←/→ 宏键先用于 chip 选择。
+                            val chipRef = step.keys.singleOrNull()
+                            val chipDelta = when {
+                                chipRef is KeyRef.Fcitx && chipRef.code == "Left" -> -1
+                                chipRef is KeyRef.Fcitx && chipRef.code == "Right" -> 1
+                                chipRef is KeyRef.Android &&
+                                    chipRef.code == KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                                chipRef is KeyRef.Android &&
+                                    chipRef.code == KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                                else -> 0
+                            }
+                            if (chipDelta != 0 &&
+                                service?.inputView?.handlePasswordChipHorizontal(chipDelta) == true
+                            ) {
+                                continue
+                            }
                             step.keys.forEach { keyRef ->
                                 when (keyRef) {
                                     is KeyRef.Fcitx -> {

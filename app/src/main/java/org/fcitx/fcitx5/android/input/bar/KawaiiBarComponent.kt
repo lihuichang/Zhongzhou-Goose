@@ -24,6 +24,7 @@ import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,17 +32,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.DirectRimeInputMethodEntryCache
 import org.fcitx.fcitx5.android.core.FcitxEvent.CandidateListEvent
+import org.fcitx.fcitx5.android.core.FcitxEvent.InputPanelEvent
+import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+import org.fcitx.fcitx5.android.data.password.PasswordEntry
+import org.fcitx.fcitx5.android.data.password.PasswordRepository
+import org.fcitx.fcitx5.android.data.password.PasswordSessionSecrets
+import org.fcitx.fcitx5.android.input.password.PasswordBiometricBridge
+import org.fcitx.fcitx5.android.input.password.PasswordCommitter
+import org.fcitx.fcitx5.android.input.password.PasswordTriggerMatcher
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.State.ClickToAttachWindow
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.State.ClickToDetachWindow
@@ -77,7 +87,9 @@ import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.fcitx
+import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.editing.TextEditingWindow
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
@@ -119,11 +131,33 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val context by manager.context()
     private val theme by manager.theme()
     private val service by manager.inputMethodService()
+    private val inputView by manager.inputView()
     private val fcitx by manager.fcitx()
     private val windowManager: InputWindowManager by manager.must()
     private val horizontalCandidate: HorizontalCandidateComponent by manager.must()
     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
     private val popup: PopupComponent by manager.must()
+
+    /** 加密短语库与触发逻辑；只在输入法视图存活期间使用。 */
+    private val passwordRepository by lazy {
+        PasswordRepository.get(context).also { repository ->
+            // 首次使用放到后台读盘，避免在主线程做文件 IO。
+            service.lifecycleScope.launch(Dispatchers.IO) {
+                repository.load()
+                withContext(Dispatchers.Main) { refreshPasswordSuggestion() }
+            }
+        }
+    }
+    private val passwordCommitter by lazy { PasswordCommitter(service, passwordRepository) }
+
+    private var passwordAliasIndex: List<PasswordTriggerMatcher.IndexedEntry> = emptyList()
+    private var passwordAliasIndexSource: List<PasswordEntry>? = null
+
+    private var panelPreedit = ""
+    private var clientPreedit = ""
+    private var lastCandidateEmpty = true
+    private var passwordMatches: List<PasswordEntry> = emptyList()
+    private var passwordChipIndex = -1
 
     var onFloatingToggleListener: (() -> Unit)? = null
 
@@ -1011,6 +1045,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             idleUi.privateMode(info.imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         }
         isPasswordField = capFlags.has(CapabilityFlag.Password)
+        panelPreedit = ""
+        clientPreedit = ""
+        lastCandidateEmpty = true
+        passwordMatches = emptyList()
+        passwordChipIndex = -1
+        inputView.hidePasswordChips()
+        horizontalCandidate.setPasswordChipSelected(false)
+        PasswordSessionSecrets.clear()
         isInlineSuggestionPresent = false
         isInlineSuggestionDismissed = false
         numberRowState = NumberRowState.Auto
@@ -1034,10 +1076,26 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        if (empty) {
+            panelPreedit = ""
+            clientPreedit = ""
+        }
         barStateMachine.push(PreeditUpdated, PreeditEmpty to empty)
+        refreshPasswordSuggestion()
+    }
+
+    override fun onInputPanelUpdate(data: InputPanelEvent.Data) {
+        panelPreedit = data.preedit.toString()
+        refreshPasswordSuggestion()
+    }
+
+    override fun onClientPreeditUpdate(data: FormattedText) {
+        clientPreedit = data.toString()
+        refreshPasswordSuggestion()
     }
 
     override fun onCandidateUpdate(data: CandidateListEvent.Data) {
+        lastCandidateEmpty = data.candidates.isEmpty()
         // When using "Always" floating mode, don't show candidates in Kawaii Bar
         val floatingMode = AppPrefs.getInstance().candidates.mode.getValue()
         val useFloatingAlways =
@@ -1047,7 +1105,160 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             // Force stay in Idle state when using floating candidates
             barStateMachine.push(CandidatesUpdated, CandidateEmpty to true)
         } else {
-            barStateMachine.push(CandidatesUpdated, CandidateEmpty to data.candidates.isEmpty())
+            barStateMachine.push(CandidatesUpdated, CandidateEmpty to lastCandidateEmpty)
+        }
+    }
+
+    /**
+     * 输入预编辑变化时刷新加密短语 chip。
+     *
+     * 密码输入框内不展示（避免在密码框里再次触发密码填充）。chip 与预编辑共用键盘上方一行，
+     * 不挤占候选栏宽度，因此始终保留完整的 Rime 候选数量。
+     */
+    private fun currentPasswordAliasIndex(): List<PasswordTriggerMatcher.IndexedEntry> {
+        val entries = passwordRepository.entries.value
+        if (entries !== passwordAliasIndexSource) {
+            passwordAliasIndexSource = entries
+            passwordAliasIndex = PasswordTriggerMatcher.buildIndex(entries)
+        }
+        return passwordAliasIndex
+    }
+
+    private fun refreshPasswordSuggestion() {
+        val matches = if (isPasswordField) {
+            emptyList()
+        } else {
+            // 不同方案下 client/panel 预编辑可能不一致（原始编码 vs 展示编码），两处都尝试匹配。
+            val index = currentPasswordAliasIndex()
+            sequenceOf(clientPreedit, panelPreedit)
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .flatMap { PasswordTriggerMatcher.matchIndex(index, it).asSequence() }
+                .distinctBy { it.id }
+                .take(PasswordTriggerMatcher.MAX_SUGGESTIONS)
+                .toList()
+        }
+        if (matches == passwordMatches) return
+        passwordMatches = matches
+        if (matches.isEmpty()) {
+            passwordChipIndex = -1
+            inputView.hidePasswordChips()
+            horizontalCandidate.setPasswordChipSelected(false)
+        } else {
+            // chip 视作候选 0，默认选中第一条。
+            selectPasswordChip(0)
+        }
+    }
+
+    private fun passwordChipLabel(entry: PasswordEntry): String =
+        if (entry.authMode == org.fcitx.fcitx5.android.data.password.AuthMode.NONE) {
+            // 不加密条目直接展示内容，而非备注。
+            entry.plaintext.orEmpty()
+        } else {
+            entry.note.ifEmpty { entry.alias }
+        }
+
+    private fun renderPasswordChips() {
+        if (passwordMatches.isEmpty()) return
+        inputView.showPasswordChips(
+            passwordMatches.mapIndexed { index, entry ->
+                InputView.PasswordChipSpec(
+                    label = passwordChipLabel(entry),
+                    iconRes = passwordIcon(entry),
+                    selected = index == passwordChipIndex
+                )
+            }
+        ) { index ->
+            selectPasswordChip(index)
+            passwordMatches.getOrNull(index)?.let { triggerPassword(it) }
+        }
+    }
+
+    private fun selectPasswordChip(index: Int) {
+        if (passwordMatches.isEmpty()) return
+        passwordChipIndex = index.coerceIn(0, passwordMatches.lastIndex)
+        horizontalCandidate.setPasswordChipSelected(true)
+        renderPasswordChips()
+    }
+
+    /** chip 让出高亮，回到 Rime 候选；chip 条本身继续显示。 */
+    private fun exitPasswordChipSelection() {
+        passwordChipIndex = -1
+        horizontalCandidate.setPasswordChipSelected(false)
+        renderPasswordChips()
+    }
+
+    /** Rime 光标被其它按键移走时，chip 不再保持高亮。 */
+    fun onRimeCursorChanged() {
+        if (passwordChipIndex >= 0 && passwordMatches.isNotEmpty()) {
+            passwordChipIndex = -1
+            // 只清选中标志，不用旧候选快照重绘；紧接着的分页更新会按新快照重新渲染。
+            horizontalCandidate.onRimeCursorMovedExternally()
+            renderPasswordChips()
+        }
+    }
+
+    fun onRimeCandidatePicked() {
+        if (passwordChipIndex >= 0) exitPasswordChipSelection()
+    }
+
+    /** 空格提交当前选中的 chip；返回 true 表示按键已消费。 */
+    fun handlePasswordChipSpace(): Boolean {
+        if (passwordChipIndex < 0 || passwordMatches.isEmpty()) return false
+        val entry = passwordMatches.getOrNull(passwordChipIndex) ?: return false
+        triggerPassword(entry)
+        return true
+    }
+
+    /**
+     * 左右方向键：在多个 chip 与 Rime 候选之间移动。
+     * chip 高亮与 Rime 候选高亮互斥，任何时刻最多一处高亮。
+     */
+    fun handlePasswordChipHorizontal(delta: Int, rimeAtStart: Boolean): Boolean {
+        if (passwordMatches.isEmpty()) return false
+        if (passwordChipIndex >= 0) {
+            val next = passwordChipIndex + delta
+            when {
+                next in passwordMatches.indices -> selectPasswordChip(next)
+                delta > 0 -> exitPasswordChipSelection()
+                // delta < 0 且已在第一个 chip：留在原处
+            }
+            return true
+        }
+        if (delta < 0 && rimeAtStart) {
+            selectPasswordChip(passwordMatches.lastIndex)
+            return true
+        }
+        return false
+    }
+
+    private fun passwordIcon(entry: PasswordEntry): Int = when (entry.authMode) {
+        org.fcitx.fcitx5.android.data.password.AuthMode.NONE ->
+            R.drawable.ic_baseline_article_24
+        org.fcitx.fcitx5.android.data.password.AuthMode.KEY_ONLY -> R.drawable.ic_baseline_vpn_key_24
+        org.fcitx.fcitx5.android.data.password.AuthMode.BIOMETRIC -> R.drawable.ic_baseline_fingerprint_24
+    }
+
+    private fun triggerPassword(entry: PasswordEntry) {
+        service.lifecycleScope.launch {
+            val result = passwordCommitter.commit(entry) {
+                if (!PasswordBiometricBridge.isAvailable(service)) {
+                    false
+                } else {
+                    PasswordBiometricBridge.authenticateForIme(
+                        service,
+                        service.getString(R.string.password_vault_biometric_title),
+                        service.getString(R.string.password_vault_biometric_subtitle, entry.alias)
+                    )
+                }
+            }
+            if (result is PasswordCommitter.Result.Failed) {
+                Toast.makeText(
+                    service,
+                    R.string.password_vault_trigger_failed,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 

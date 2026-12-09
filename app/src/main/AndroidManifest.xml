@@ -104,6 +104,17 @@
             android:exported="false"
             android:label="@string/stats_title" />
         <activity
+            android:name=".ui.main.password.PasswordVaultActivity"
+            android:exported="false"
+            android:label="@string/password_vault_title" />
+        <activity
+            android:name=".input.password.PasswordAuthActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=".input.password.PasswordAuthActivity"
+            android:theme="@style/Theme.TransparentOverlayActivity" />
+        <activity
             android:name=".ui.main.wanxiang.WanxiangUpdateActivity"
             android:exported="false"
             android:label="@string/wanxiang_update" />

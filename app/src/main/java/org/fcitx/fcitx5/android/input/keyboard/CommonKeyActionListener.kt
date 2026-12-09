@@ -232,11 +232,36 @@ class CommonKeyActionListener :
                 service.backspaceBoundaryGuard.onUserKeyAction()
             }
             when (action) {
-                is FcitxKeyAction -> service.postFcitxKeyJob {
-                    sendKey(action.act, action.states.states, action.code, action.up)
+                is FcitxKeyAction -> {
+                    // 加密短语 chip 激活时，方向键先用于在 chip 之间移动，不能交给 Rime。
+                    val consumed = !action.up && when (action.act) {
+                        "Left" -> horizontalCandidate.handlePasswordChipHorizontal(-1)
+                        "Right" -> horizontalCandidate.handlePasswordChipHorizontal(1)
+                        else -> false
+                    }
+                    if (!consumed) {
+                        service.postFcitxKeyJob {
+                            sendKey(action.act, action.states.states, action.code, action.up)
+                        }
+                    }
                 }
-                is SymAction -> service.postFcitxKeyJob {
-                    sendKey(action.sym, action.states, up = action.up)
+                is SymAction -> {
+                    // 命中加密短语时，空格提交当前选中的备注 chip，左右键在 chip 与 Rime 候选间移动；
+                    // 这些按键不再交给 Rime，否则 Rime 会移动候选光标并让 chip 失去高亮。
+                    val consumed = !action.up && when (action.sym.sym) {
+                        FcitxKeyMapping.FcitxKey_space ->
+                            horizontalCandidate.handlePasswordChipSpace()
+                        FcitxKeyMapping.FcitxKey_Left ->
+                            horizontalCandidate.handlePasswordChipHorizontal(-1)
+                        FcitxKeyMapping.FcitxKey_Right ->
+                            horizontalCandidate.handlePasswordChipHorizontal(1)
+                        else -> false
+                    }
+                    if (!consumed) {
+                        service.postFcitxKeyJob {
+                            sendKey(action.sym, action.states, up = action.up)
+                        }
+                    }
                 }
                 is CommitAction -> service.postFcitxJob {
                     commitAndReset()

@@ -32,6 +32,18 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
     var shouldDisplay = true
     var onStatusHintPresented: (Long, Long) -> Unit = { _, _ -> }
 
+    /** 加密短语 chip 占用键盘上方同一行时，隐藏预编辑文字。 */
+    private var passwordChipsVisible = false
+
+    fun setPasswordChipsVisible(visible: Boolean) {
+        passwordChipsVisible = visible
+        ui.root.visibility = if (!visible && shouldDisplay && ui.visible) {
+            View.VISIBLE
+        } else {
+            View.INVISIBLE
+        }
+    }
+
     /**
      * 键盘卡片上方圆角半径（px）的实际取值。
      *
@@ -68,6 +80,7 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
         ui.update(data)
         // Only show if shouldDisplay is true
-        ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
+        ui.root.visibility =
+            if (!passwordChipsVisible && shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
     }
 }

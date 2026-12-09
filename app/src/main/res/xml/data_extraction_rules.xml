@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!--
+        加密短语库位于 noBackupFilesDir/password_vault，系统本就不会备份或迁移该目录。
+        这里再用 include-only 规则收紧：除系统备份白名单外，file/database/external 等
+        其余路径一律不进入云端备份与设备迁移。
+    -->
     <cloud-backup>
         <include domain="sharedpref" path="system_backup_ui.xml" />
     </cloud-backup>

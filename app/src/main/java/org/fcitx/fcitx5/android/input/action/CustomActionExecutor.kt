@@ -88,6 +88,16 @@ fun resolveKeyRefCode(ref: KeyRef): Int = when (ref) {
 }
 
 fun executeMacroSteps(steps: List<MacroStep>, service: FcitxInputMethodService, context: Context? = null) {
+    // 备注 chip 激活时，布局里的 ←/→ 宏键先用于 chip 选择，不再作为光标键发给编辑器。
+    fun consumePasswordChipHorizontal(keys: List<KeyRef>): Boolean {
+        if (keys.size != 1) return false
+        val delta = when (resolveKeyRefCode(keys[0])) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> return false
+        }
+        return service.inputView?.handlePasswordChipHorizontal(delta) == true
+    }
     var hasOsLConsumingStep = false
     for (step in steps) {
         when (step) {
@@ -107,6 +117,7 @@ fun executeMacroSteps(steps: List<MacroStep>, service: FcitxInputMethodService, 
             }
             is MacroStep.Tap -> {
                 if (step.keys.isNotEmpty()) hasOsLConsumingStep = true
+                if (consumePasswordChipHorizontal(step.keys)) continue
                 step.keys.forEach { k ->
                     val kc = resolveKeyRefCode(k)
                     if (kc != KeyEvent.KEYCODE_UNKNOWN) {

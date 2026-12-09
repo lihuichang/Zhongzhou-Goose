@@ -132,6 +132,15 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
         forceSelection: Boolean = false,
         preserveExistingSelection: Boolean = true
     ) {
+        // 加密短语 chip 激活时，左右键先在 chip / Rime 候选之间移动，不直接发给编辑器。
+        val passwordDelta = when (keyEventCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> 0
+        }
+        if (passwordDelta != 0 && service.inputView?.handlePasswordChipHorizontal(passwordDelta) == true) {
+            return
+        }
         service.sendCombinationKeyEvents(
             keyEventCode,
             shift = forceSelection ||
@@ -255,6 +264,17 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
             is KeyAction.SymAction -> {
                 val keyCode = action.sym.keyCode
                 if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+                    // 加密短语 chip 激活时，左右键先用于 chip 选择。
+                    val passwordDelta = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                        else -> 0
+                    }
+                    if (!action.up && passwordDelta != 0 &&
+                        service.inputView?.handlePasswordChipHorizontal(passwordDelta) == true
+                    ) {
+                        return
+                    }
                     val direction = keyCode in setOf(
                         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
