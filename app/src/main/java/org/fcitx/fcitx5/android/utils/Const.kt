@@ -7,7 +7,8 @@ package org.fcitx.fcitx5.android.utils
 import org.fcitx.fcitx5.android.BuildConfig
 
 object Const {
-    const val versionName = "${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
+    // Build type suffix is already part of the variant version name.
+    const val versionName = BuildConfig.VERSION_NAME
     // Repository this build is made from; also the source of update checks
     // (see UpdateRepository.fetchLatestRelease) and the About page links.
     const val githubRepo = "https://github.com/SandyYuR/Zhongzhou-Goose"
