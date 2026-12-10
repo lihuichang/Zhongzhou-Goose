@@ -1057,7 +1057,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             idleUi.privateMode(info.imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         }
-        isPasswordField = capFlags.has(CapabilityFlag.Password)
+        // 敏感字段（如可见密码、NO_PERSONALIZED_LEARNING）与密码框一样不展示 chip，
+        // 避免在不能承载明文提示的编辑器里暴露条目内容。
+        isPasswordField = capFlags.has(CapabilityFlag.Password) || capFlags.has(CapabilityFlag.Sensitive)
         panelPreedit = ""
         clientPreedit = ""
         lastCandidateEmpty = true

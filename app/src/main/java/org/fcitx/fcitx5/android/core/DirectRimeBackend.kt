@@ -547,7 +547,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     }
 
     /** 接管候选相关按键：返回 true 表示这个按键不再交给 rime。 */
-    private fun interceptCandidateKey(sym: Int, states: UInt, up: Boolean): Boolean {
+    private fun interceptCandidateKey(sym: Int, states: UInt, up: Boolean,
+                                      statisticsSource: InputStatisticsSource?): Boolean {
         if (up && interceptedPageKeys.remove(sym)) return true
         if (candidateWindowSlots == null) return false
         // 只有正在组字且有候选时才接管；否则逗号句号/方向键/空格必须照常上屏或移动光标。
@@ -561,7 +562,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 interceptedPageKeys.remove(sym)
             } else {
                 interceptedPageKeys.add(sym)
-                commitHighlightedCandidate()
+                commitHighlightedCandidate(statisticsSource)
             }
             return true
         }
@@ -671,12 +672,14 @@ class DirectRimeBackend(context: Context) : InputEngine {
      * rime 页和前端窗口不对齐，直接把空格交给 rime 会选中 rime 页内高亮，
      * 与用户看到的高亮候选错位；这里用全局选中（action 11）保证「上屏 = 当前高亮」。
      */
-    private fun commitHighlightedCandidate(): Boolean {
+    private fun commitHighlightedCandidate(statisticsSource: InputStatisticsSource?): Boolean {
         val value = snapshot ?: return false
         if (!value.ready || value.preedit.isEmpty() || value.candidates.isEmpty()) return false
         val global = candidateWindow.highlightedGlobal()
         if (global < 0) return false
-        act(11, global)
+        // 空格在组字时被前端接管，不再经过 Native.key；这里必须显式传入统计来源，
+        // 否则 action 不采集统计，CommitStringEvent.statistics 为空，上屏字符/词频永远不记录。
+        act(11, global, statisticsSource = statisticsSource)
         return true
     }
 
@@ -758,7 +761,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             if (!up) statusHints.clear()
             val previous = snapshot
             // 候选相关键由前端接管：一旦交给 rime，页被钉住后“上一页”就没有信号了。
-            if (!bypass && interceptCandidateKey(sym, states, up)) return@onOwner
+            if (!bypass && interceptCandidateKey(sym, states, up, statisticsSource)) return@onOwner
             val collectStatistics = !bypass && shouldCollectStatistics(statisticsSource, previous)
             val wallTime = if (collectStatistics) System.currentTimeMillis() else 0L
             val monotonicTime = if (collectStatistics) SystemClock.elapsedRealtime() else 0L

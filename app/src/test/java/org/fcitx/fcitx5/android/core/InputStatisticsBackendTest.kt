@@ -71,6 +71,27 @@ class InputStatisticsBackendTest {
         assertEquals("No separate raw-input JNI call", 0, native.rawReads)
     }
 
+    @Test fun interceptedSpaceCommitStillCarriesStatistics() = runBlocking {
+        // 前端分页启用后，组字中的空格被前端接管（action 11），不再经过 Native.key。
+        // 这条路径仍必须带上统计来源，否则上屏字符/词频会永远为空。
+        val received = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) {
+            backend.eventFlow.filter { it is FcitxEvent.CommitStringEvent }.first() as FcitxEvent.CommitStringEvent
+        } }
+        backend.setCandidateWindowSlots(1)
+        withContext(InputStatisticsSource(generation, 9) { true }) {
+            // 先按一个字母建立候选窗口，空格才会走前端接管路径。
+            backend.sendKey('n'.code, 0u, 0, false, 0)
+            backend.sendKey(' '.code, 0u, 0, false, 0)
+        }
+        val commit = received.await()
+        assertEquals("你好", commit.data.text)
+        assertEquals(4, commit.statistics!!.codeLength)
+        assertEquals("wanxiang", commit.statistics!!.schemaId)
+        assertEquals(9L, commit.statistics!!.epoch)
+        assertEquals("字母键 + 空格提交各读一次输入长度", 2, native.statisticsReads)
+        assertEquals("空格被前端接管，不再经过 Native.key", 1, native.keys)
+    }
+
     @Test fun noSourceDisabledSourceAndStaleSourceNeverReadRawInput() = runBlocking {
         backend.sendKey('a', 0u, 0, false, 0)
         withContext(InputStatisticsSource(generation, 2) { false }) { backend.sendKey('b', 0u, 0, false, 0) }
