@@ -566,6 +566,20 @@ class DirectRimeBackend(context: Context) : InputEngine {
             }
             return true
         }
+        // 数字键选候选：前端分页后 rime 的页还停在原来的页，交给 rime 会用页内下标
+        // 选中首窗同号候选。这里按当前窗候选标签（rime select_labels）匹配数字，
+        // 命中即选中该候选的全局下标；未命中或仍在首窗时照旧交回 rime。
+        val digitSlot = candidateDigitSlot(sym)
+        if (digitSlot >= 0) {
+            if (up) {
+                interceptedPageKeys.remove(sym)
+            } else {
+                interceptedPageKeys.add(sym)
+                val window = candidateWindow.window
+                if (window != null) act(11, window.offset + digitSlot, statisticsSource = statisticsSource)
+            }
+            return true
+        }
         // 方向键：窗内移动高亮，顶到窗头/窗尾翻页。
         val highlightDirection = highlightDirection(sym)
         if (highlightDirection != null) {
@@ -605,6 +619,21 @@ class DirectRimeBackend(context: Context) : InputEngine {
         KEY_COMMA, KEY_BRACKET_LEFT, KEY_MINUS, KEY_PAGE_UP -> -1
         KEY_PERIOD, KEY_BRACKET_RIGHT, KEY_EQUAL, KEY_PAGE_DOWN -> 1
         else -> null
+    }
+
+    /**
+     * Owner only：数字键在当前窗内对应的槽位；-1 表示不接管。
+     *
+     * 只在窗口已离开 rime 当前页（offset > 0）时接管——首窗里 rime 页内下标与
+     * 前端窗口一致，交回 rime 结果相同。标签取自 rime 的 select_labels（带尾空格），
+     * 按 trim 后精确比较，保证「按哪个数字 = 选中该数字角标的候选」。
+     */
+    private fun candidateDigitSlot(sym: Int): Int {
+        if (sym !in KEY_0..KEY_9) return -1
+        val window = candidateWindow.window ?: return -1
+        if (window.offset == 0) return -1
+        val digit = (sym - KEY_0).toString()
+        return window.items.indexOfFirst { it.label.trim() == digit }
     }
 
     /** Owner only：按可见格数换一窗，用不改组合的快照发布。 */
@@ -693,6 +722,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
             .toTypedArray()
 
     private companion object {
+        const val KEY_0 = 0x30
+        const val KEY_9 = 0x39
         const val KEY_COMMA = 0x2c
         const val KEY_PERIOD = 0x2e
         const val KEY_SPACE = 0x20

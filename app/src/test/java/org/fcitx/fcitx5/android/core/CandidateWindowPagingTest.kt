@@ -218,6 +218,48 @@ class CandidateWindowPagingTest {
         assertEquals("空格应选中当前窗高亮的全局下标 5", 5, selectAction?.second)
     }
 
+    @Test fun digitKeySelectsTheNumberedCandidateOfTheCurrentWindow() = runBlocking {
+        // 翻到第二窗（offset=5）后，数字键必须选中当前窗里同号候选（全局 6），
+        // 而不是交给 rime 用页内下标选中首窗的 2 号候选。
+        backend.setCandidateWindowSlots(5)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals(listOf(5, 6, 7, 8, 9), publishedIndexes())
+
+        native.keys.clear()
+        native.actions.clear()
+        backend.sendKey('2'.code, 0u, 0, false, 0)
+        assertEquals("数字键由前端接管，不再交给 rime", emptyList<Int>(), native.keys)
+        assertEquals("选中当前窗第 2 个候选（全局 6）", 6, native.actions.lastOrNull { it.first == 11 }?.second)
+
+        backend.sendKey('2'.code, 0u, 0, true, 0)
+        assertEquals("抬键也不交给 rime", emptyList<Int>(), native.keys)
+    }
+
+    @Test fun digitKeyMatchesTheEngineLabelOfTheSlicedWindow() = runBlocking {
+        // 第二窗完整落在 rime 当前页内时按快照切片，标签沿用 rime 页内标签（4、5、6），
+        // 数字键要按显示的角标选中：按 5 = 全局 4，而不是窗内第 5 个槽位。
+        backend.setCandidateWindowSlots(3)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        backend.sendKey(KEY_PERIOD, 0u, 0, false, 0)
+        assertEquals(listOf(3, 4, 5), publishedIndexes())
+
+        native.keys.clear()
+        native.actions.clear()
+        backend.sendKey('5'.code, 0u, 0, false, 0)
+        assertEquals("数字键由前端接管", emptyList<Int>(), native.keys)
+        assertEquals("按角标 5 选中全局 4", 4, native.actions.lastOrNull { it.first == 11 }?.second)
+    }
+
+    @Test fun digitKeyAtTheFirstWindowStillReachesRime() = runBlocking {
+        // 首窗里 rime 页内下标与前端窗口一致，数字键照旧交给 rime。
+        backend.setCandidateWindowSlots(5)
+        backend.sendKey('n'.code, 0u, 0, false, 0)
+        native.keys.clear()
+        backend.sendKey('2'.code, 0u, 0, false, 0)
+        assertEquals(listOf('2'.code), native.keys)
+    }
+
     @Test fun nextWindowOffsetFollowsReportedDisplayedCount() = runBlocking {
         // 容量 6，但前端布局实测本窗只放下 4 个（长词）。下一窗起点应按 4 推进，
         // 而不是按容量 6（否则候选 4、5 被跳过）。
