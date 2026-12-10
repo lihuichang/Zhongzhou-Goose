@@ -4,7 +4,7 @@
 > 日期：2026-12-09
 > 作者：需求方 + AI 助手讨论产出
 
----
+***
 
 ## 1. 需求摘要
 
@@ -16,42 +16,42 @@
 
 ### 三种条目认证模式
 
-| 模式 | 图标含义 | 存储 | 触发行为 |
-| --- | --- | --- | --- |
-| 不加密 | 普通快捷短语 | 明文存库文件 | 直接 commitText |
-| 密钥认证 | 密钥加密，不绑人 | Keystore 密钥 A（`setUserAuthenticationRequired(false)`）AES-GCM 密文 | 直接解密；IME 会话内首次解密后内存缓存明文（用完清零），同条目后续触发免再解密 |
+| 模式   | 图标含义      | 存储                                                                                                           | 触发行为                                          |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| 不加密  | 普通快捷短语    | 明文存库文件                                                                                                       | 直接 commitText                                 |
+| 密钥认证 | 密钥加密，不绑人  | Keystore 密钥 A（`setUserAuthenticationRequired(false)`）AES-GCM 密文                                              | 直接解密；IME 会话内首次解密后内存缓存明文（用完清零），同条目后续触发免再解密     |
 | 生物认证 | 密钥加密 + 绑人 | Keystore 密钥 B（`setUserAuthenticationRequired(true)` + `setInvalidatedByBiometricEnrollment(true)`）AES-GCM 密文 | 每次解密前必须先过 BiometricPrompt；换生物特征后密钥 B 失效，密文不可解 |
 
 > **两密钥架构说明**：`密钥认证` 与 `生物认证` 分别使用两把独立的 Keystore 密钥。密钥 B 设 60 秒认证有效期：首次使用弹指纹，60 秒内连续的写入（新建/编辑）与读取（触发）免再弹，超期重新弹。密钥 A 全程不弹认证。指纹本身不参与 AES 数学计算，也不当盐，它只是硬件强制的「使用许可闸门」。
 
----
+***
 
 ## 2. 已拍板决策
 
-| # | 决策点 | 结论 |
-| --- | --- | --- |
-| 1 | 密钥架构 | **双密钥 + 每条独立 IV**。Keystore 密钥 A（密钥认证，不绑生物）与密钥 B（生物认证，绑生物）各管一类条目；每条密码独立随机 IV 加密存文件。**本机纯 Keystore，不引入主密码。** |
-| 2 | 认证缓存窗口 | **本次 IME 会话内**。仅对「密钥认证」条目生效：首次解密后内存缓存明文（用完清零），同条目后续触发免再解密。「生物认证」条目每次都弹 BiometricPrompt。 |
-| 3 | 导出格式 | **导出先本地解密、外层主密码加密**：导出时用本机 Keystore 解密（密钥认证静默解；生物认证弹一次指纹，60 秒窗口内批量解），组装明文 JSON 后用「主密码 + PBKDF2 派生密钥」整体加密，产出可移植的 `password-vault.enc`。导入时输主密码解开外层得到明文，再在新设备 Keystore 生成密钥 A/B，按条目认证模式重新加密落盘。**原 Keystore 密文不能跨设备使用（密钥不可导出且绑定设备/生物特征），因此不打包原密文。** 主密码只在导出/导入时出现，不进日常使用路径；主密码强度不强制，导出时提示「越弱保护越差、忘了无法恢复」。 |
-| 4 | 不加密条目定位 | **普通快捷短语**。密码库同时承担增强版快捷短语角色。 |
-| 5 | 键盘触发方式 | **备注 chip 命中**。输入别名后键盘上方以特殊样式显示备注，点按即触发。 |
-| 6 | Keystore 密钥 | **双密钥**：密钥 A `setUserAuthenticationRequired(false)`（全程不弹认证）；密钥 B `setUserAuthenticationRequired(true)` + `setInvalidatedByBiometricEnrollment(true)` + `setUserAuthenticationValidityDurationSeconds(60)`。硬件不区分加密/解密，密钥 B 首次用需弹指纹，60 秒内连续操作免再弹，超过 60 秒或触发时重新弹。 |
-| 7 | allowBackup | **只排除密码文件**。库文件放 `noBackupFilesDir`，并在 `data_extraction_rules` / `full_backup_content` 显式排除；全局 `allowBackup="true"` 不动。 |
-| 8 | 实施范围 | **分期**。一期：库管理页 + 存储层 + 不加密条目完整闭环；二期：加密/认证/IME 触发。 |
+| # | 决策点         | 结论                                                                                                                                                                                                                                                                                                    |
+| - | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 | 密钥架构        | **双密钥 + 每条独立 IV**。Keystore 密钥 A（密钥认证，不绑生物）与密钥 B（生物认证，绑生物）各管一类条目；每条密码独立随机 IV 加密存文件。**本机纯 Keystore，不引入主密码。**                                                                                                                                                                                            |
+| 2 | 认证缓存窗口      | **本次 IME 会话内**。仅对「密钥认证」条目生效：首次解密后内存缓存明文（用完清零），同条目后续触发免再解密。「生物认证」条目每次都弹 BiometricPrompt。                                                                                                                                                                                                               |
+| 3 | 导出格式        | **导出先本地解密、外层主密码加密**：导出时用本机 Keystore 解密（密钥认证静默解；生物认证弹一次指纹，60 秒窗口内批量解），组装明文 JSON 后用「主密码 + PBKDF2 派生密钥」整体加密，产出可移植的 `password-vault.enc`。导入时输主密码解开外层得到明文，再在新设备 Keystore 生成密钥 A/B，按条目认证模式重新加密落盘。**原 Keystore 密文不能跨设备使用（密钥不可导出且绑定设备/生物特征），因此不打包原密文。** 主密码只在导出/导入时出现，不进日常使用路径；主密码强度不强制，导出时提示「越弱保护越差、忘了无法恢复」。 |
+| 4 | 不加密条目定位     | **普通快捷短语**。密码库同时承担增强版快捷短语角色。                                                                                                                                                                                                                                                                          |
+| 5 | 键盘触发方式      | **备注 chip 命中**。输入别名后键盘上方以特殊样式显示备注，点按即触发。                                                                                                                                                                                                                                                              |
+| 6 | Keystore 密钥 | **双密钥**：密钥 A `setUserAuthenticationRequired(false)`（全程不弹认证）；密钥 B `setUserAuthenticationRequired(true)` + `setInvalidatedByBiometricEnrollment(true)` + `setUserAuthenticationValidityDurationSeconds(60)`。硬件不区分加密/解密，密钥 B 首次用需弹指纹，60 秒内连续操作免再弹，超过 60 秒或触发时重新弹。                                        |
+| 7 | allowBackup | **只排除密码文件**。库文件放 `noBackupFilesDir`，并在 `data_extraction_rules` / `full_backup_content` 显式排除；全局 `allowBackup="true"` 不动。                                                                                                                                                                               |
+| 8 | 实施范围        | **分期**。一期：库管理页 + 存储层 + 不加密条目完整闭环；二期：加密/认证/IME 触发。                                                                                                                                                                                                                                                     |
 
----
+***
 
 ## 3. 代码现状核查结论
 
-| 核查项 | 结论 |
-| --- | --- |
-| 入口位置 | 已确认：`SettingsGroupSpecs.ID_CONVENIENCE`（便捷功能）分组，新增一条 `SettingsGroupEntry.activity` 指向新 Activity。 |
-| 参考页面 | `InputStatsActivity`：纯代码构建（MaterialToolbar + 内容区），页首带导入/导出菜单。新页面复用此模式。 |
-| commitText 先例 | `FcitxInputMethodService.commitText()` 已存在，`CustomActionExecutor` 有直接调用先例，密码走此路径绕过 Rime 可行。 |
-| 主 app allowBackup | 当前为 `true`（AndroidManifest 第 61 行），按决策 #7 只排除密码文件。 |
-| 依赖 | 项目当前**未引入** androidx.biometric / Jetpack Security。二期需新增 `androidx.biometric:biometric`，Keystore 直接用平台 API（不引 security-crypto，自行封装 EncryptedFile 等价物）。 |
+| 核查项               | 结论                                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 入口位置              | 已确认：`SettingsGroupSpecs.ID_CONVENIENCE`（便捷功能）分组，新增一条 `SettingsGroupEntry.activity` 指向新 Activity。                                                      |
+| 参考页面              | `InputStatsActivity`：纯代码构建（MaterialToolbar + 内容区），页首带导入/导出菜单。新页面复用此模式。                                                                                |
+| commitText 先例     | `FcitxInputMethodService.commitText()` 已存在，`CustomActionExecutor` 有直接调用先例，密码走此路径绕过 Rime 可行。                                                           |
+| 主 app allowBackup | 当前为 `true`（AndroidManifest 第 61 行），按决策 #7 只排除密码文件。                                                                                                    |
+| 依赖                | 项目当前**未引入** androidx.biometric / Jetpack Security。二期需新增 `androidx.biometric:biometric`，Keystore 直接用平台 API（不引 security-crypto，自行封装 EncryptedFile 等价物）。 |
 
----
+***
 
 ## 4. 架构设计
 
@@ -112,18 +112,20 @@ app/src/main/java/org/fcitx/fcitx5/android/
 - `PasswordRepository` 永不缓存明文，只缓存密文元数据。
 - BiometricPrompt 认证状态（会话内缓存）只存「已认证时间戳 + 认证条目 id 集合」，不存密码内容。
 
----
+***
 
 ## 5. UI 设计
 
 ### 5.1 库管理页（PasswordVaultActivity）
 
 **页首工具栏**（右上角依次）：
+
 - 加号（新增条目）
 - 键盘测试按钮（复用 `KeyboardTestPanel`）
 - 溢出菜单（导入/导出、设置、说明）
 
 **列表项**（紧致单行）：
+
 ```
 [序号.] [图标] 别名 | 备注摘要/****   [删除]
 ```
@@ -136,6 +138,7 @@ app/src/main/java/org/fcitx/fcitx5/android/
 ### 5.2 条目编辑小窗（PasswordEntryDialog）
 
 字段：
+
 - 别名（EditText，仅字母，提示不区分大小写、可重复）
 - 备注（EditText，可选）
 - 认证模式（RadioGroup：不加密 / 密钥认证 / 生物认证）
@@ -144,7 +147,7 @@ app/src/main/java/org/fcitx/fcitx5/android/
 - 保存校验：新建任何模式的条目内容不能为空；编辑时同模式留空保留原内容，切换认证模式留空则拒绝保存
 - 删除按钮（编辑已有条目时出现，二次确认）
 
----
+***
 
 ### 5.3 备注 chip 与键盘选择
 
@@ -156,21 +159,21 @@ app/src/main/java/org/fcitx/fcitx5/android/
 
 ## 6. 安全细节清单
 
-| 项 | 措施 |
-| --- | --- |
-| 密码不落明文 | 不加密条目允许明文（快捷短语定位）；加密条目只存 Keystore AES-GCM 密文。 |
-| 不进 Rime | 触发路径：候选栏点备注 → `PasswordCommitter` → `InputConnection.commitText`，完全绕过 Rime commit。 |
-| 不进输入历史/统计 | `PasswordCommitter` 直接走 InputConnection，不经过 `InputStats` 记录链路。 |
-| 双密钥保护 | 密钥 A（`setUserAuthenticationRequired(false)`）：解密不弹认证，防文件被拷走；密钥 B（`setUserAuthenticationRequired(true)` + `setInvalidatedByBiometricEnrollment(true)`）：解密必须活人验证，换生物特征后密钥 B 失效、密文不可解。 |
-| 导出二次认证 | 导出前弹 BiometricPrompt 确认（存在生物认证条目时）；解密后的明文只驻留内存，外层以「主密码 + PBKDF2」的 AES-GCM 加密，`password-vault.enc` 内不出现明文。导入：主密码解开外层 → 明文仅驻留内存 → 新设备 Keystore 生成密钥 A/B 并按条目认证模式重新加密存盘 → 清零缓冲区。 |
-| 备份排除 | 库文件在 `noBackupFilesDir`；`data_extraction_rules` / `full_backup_content` 显式排除 password_vault 目录。 |
-| 库文件损坏 | 区分文件不存在与解析失败；解析失败禁止覆盖并提示，支持重新加载；保存使用 tmp + rename，兜底复制前保留 `.bak`。 |
-| 导出强度 | PBKDF2-HMAC-SHA256 默认 600,000 次迭代，导入接受上限 2,000,000 次；KDF 在主线程之外执行。 |
-| 认证后目标校验 | 生物认证返回后同时比对包名、`fieldId` 与 `inputType`，避免提交到同应用的其它输入框。 |
-| 日志 | `commitText` 内容绝不打 log；release 构建不开 verbose。 |
-| 密码字段检测 | 二期：检测 `EditorInfo.inputType` 含 `TYPE_TEXT_VARIATION_PASSWORD` 时，密码库触发结果不进候选（避免在密码框里再触发一次密码填充）。 |
+| 项         | 措施                                                                                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 密码不落明文    | 不加密条目允许明文（快捷短语定位）；加密条目只存 Keystore AES-GCM 密文。                                                                                                                                      |
+| 不进 Rime   | 触发路径：候选栏点备注 → `PasswordCommitter` → `InputConnection.commitText`，完全绕过 Rime commit。                                                                                                 |
+| 不进输入历史/统计 | `PasswordCommitter` 直接走 InputConnection，不经过 `InputStats` 记录链路。                                                                                                                     |
+| 双密钥保护     | 密钥 A（`setUserAuthenticationRequired(false)`）：解密不弹认证，防文件被拷走；密钥 B（`setUserAuthenticationRequired(true)` + `setInvalidatedByBiometricEnrollment(true)`）：解密必须活人验证，换生物特征后密钥 B 失效、密文不可解。 |
+| 导出二次认证    | 导出前弹 BiometricPrompt 确认（存在生物认证条目时）；解密后的明文只驻留内存，外层以「主密码 + PBKDF2」的 AES-GCM 加密，`password-vault.enc` 内不出现明文。导入：主密码解开外层 → 明文仅驻留内存 → 新设备 Keystore 生成密钥 A/B 并按条目认证模式重新加密存盘 → 清零缓冲区。      |
+| 备份排除      | 库文件在 `noBackupFilesDir`；`data_extraction_rules` / `full_backup_content` 显式排除 password\_vault 目录。                                                                                   |
+| 库文件损坏     | 区分文件不存在与解析失败；解析失败禁止覆盖并提示，支持重新加载；保存使用 tmp + rename，兜底复制前保留 `.bak`。                                                                                                                  |
+| 导出强度      | PBKDF2-HMAC-SHA256 默认 600,000 次迭代，导入接受上限 2,000,000 次；KDF 在主线程之外执行。                                                                                                                 |
+| 认证后目标校验   | 生物认证返回后同时比对包名、`fieldId` 与 `inputType`，避免提交到同应用的其它输入框。                                                                                                                              |
+| 日志        | `commitText` 内容绝不打 log；release 构建不开 verbose。                                                                                                                                       |
+| 密码字段检测    | 二期：检测 `EditorInfo.inputType` 含 `TYPE_TEXT_VARIATION_PASSWORD` 时，密码库触发结果不进候选（避免在密码框里再触发一次密码填充）。                                                                                     |
 
----
+***
 
 ## 7. 实施分期
 
@@ -179,7 +182,7 @@ app/src/main/java/org/fcitx/fcitx5/android/
 - [x] `data/password/` 存储层骨架（不加密条目完整读写）
 - [x] `PasswordVaultActivity` 库管理页（列表 + 新增/编辑/删除小窗）
 - [x] 便捷功能分组入口接入
-- [x] 备份规则排除 password_vault
+- [x] 备份规则排除 password\_vault
 - [x] 字符串资源（本项目中文单语种）
 - [x] JVM 单测：库读写、别名索引、空列表保护
 
@@ -193,7 +196,7 @@ app/src/main/java/org/fcitx/fcitx5/android/
 - [x] 密码字段检测与不联想（`CapabilityFlag.Password` 输入框内不展示 chip；提交绕过 Rime）
 - [x] 单测：认证失败、密钥 B 失效、密文损坏、PBKDF2 主密码导出/导入往返
 
----
+***
 
 ## 8. 已确认决策清单
 
@@ -203,3 +206,19 @@ app/src/main/java/org/fcitx/fcitx5/android/
 - 导出文件名格式：**`password-vault.enc`**。
 - 整体方向：**已认可**。
 - 一期范围：**已同意，先只做不加密条目闭环。**
+
+***
+
+## 9. 已完成代码安全审查
+
+### ⑴. chip 在预编辑框的影响分析
+- 确认的机制：chip 只是 UI，预编辑文本仍是别名；确认 chip 时由`PasswordCommitter` 直接`commitText` （NONE 明文、加密条目本机解密后明文）， 不走 rime commit、不走剪贴板 （ PasswordCommitter.kt ）。
+
+| 系统 | 影响 |
+| --- | --- |
+| 输入统计 | chip 确认不产生 `CommitStringEvent`，密文和上屏明文不会进统计。但别名是普通键序列，打字阶段会记录按键（keysym + composing）和热力，可还原**别名**；词频只认汉字，别名/密码不计字符 |
+| 不进 userdb | chip 确认只 `clear_composition`，不 select/commit，rime 不会学习别名或密文；`_no_learning` 仅对敏感/直连启动会话生效且不跨会话 |
+| 输入历史 | 没有 app 侧历史；历史就是 rime userdb/profile，密文不经 rime，不会进入 |
+| 联想 | 方案级补全，同样只在 rime 内，密文不会出现 |
+
+- 结论：**加密内容本身没有进入统计、userdb、历史或联想的路径**。已做一处硬化：`isPasswordField` 从只判断 `Password` 改为 `Password || Sensitive`（[KawaiiBarComponent.kt](file:///h:/Build/StudioProjects/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt#L1058-L1062)），可见密码/禁止个性化学习等敏感编辑器里不再显示 chip，避免 NONE 条目的明文标签出现在这类输入框。

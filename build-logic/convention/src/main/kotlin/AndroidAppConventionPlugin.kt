@@ -24,6 +24,8 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
 
         super.apply(target)
 
+        // Explicit overrides are used verbatim; only auto versions get the build type suffix.
+        val versionNameOverridden = target.buildVersionNameOverride != null
         target.extensions.configure<ApplicationExtension> {
             defaultConfig {
                 targetSdk = Versions.targetSdk
@@ -36,9 +38,15 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
                     isShrinkResources = true
                     signingConfig = signingConfigs.fromProjectEnv(target)
                     proguardFile(getDefaultProguardFile("proguard-android-optimize.txt"))
+                    if (!versionNameOverridden) {
+                        versionNameSuffix = "-release"
+                    }
                 }
                 debug {
                     applicationIdSuffix = ".debug"
+                    if (!versionNameOverridden) {
+                        versionNameSuffix = "-debug"
+                    }
                 }
                 all {
                     // remove META-INF/version-control-info.textproto

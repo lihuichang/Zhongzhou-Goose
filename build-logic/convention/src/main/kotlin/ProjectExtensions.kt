@@ -40,10 +40,20 @@ val Project.ndkVersion
 val Project.buildToolsVersion
     get() = ep("BUILD_TOOLS_VERSION", "buildTools") { Versions.defaultBuildTools }
 
+val Project.buildVersionNameOverride: String?
+    get() = epn("BUILD_VERSION_NAME", "buildVersionName")
+
 val Project.buildVersionName
-    get() = ep("BUILD_VERSION_NAME", "buildVersionName") {
-        // Development archives preserve old evidence; they are not release versions.
-        runCmd("git describe --tags --long --always --exclude=v0-archive-*", Versions.baseVersionName)
+    get() = buildVersionNameOverride ?: run {
+        // Auto version: <base>-<total commits reachable from HEAD>-<10-char hash>.
+        // The -release/-debug suffix is appended per build type by the app convention plugin.
+        val commitCount = runCmd("git rev-list --count HEAD")
+        val commitHash = runCmd("git rev-parse --short=10 HEAD")
+        if (commitCount.isNotEmpty() && commitHash.isNotEmpty()) {
+            "${Versions.baseVersionName}-$commitCount-$commitHash"
+        } else {
+            Versions.baseVersionName
+        }
     }
 
 val Project.buildCommitHash
