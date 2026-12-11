@@ -20,7 +20,9 @@ data class PasswordEntry(
     val note: String,
     val authMode: AuthMode,
     val plaintext: String? = null,
-    val cipher: CipherBlob? = null
+    val cipher: CipherBlob? = null,
+    /** 置顶条目在管理页固定排在最前，不影响输入法 chip 的匹配顺序。 */
+    val pinned: Boolean = false
 ) {
     @Serializable
     data class CipherBlob(

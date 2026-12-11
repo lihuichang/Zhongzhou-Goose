@@ -120,7 +120,9 @@ class PasswordRepository internal constructor(
                 if (keepCipher) {
                     current.copy(alias = alias, note = note, authMode = authMode)
                 } else {
+                    // 重新加密会重建条目，这里显式保留置顶状态。
                     buildEntry(id, alias, note, authMode, content)
+                        .copy(pinned = current.pinned)
                 }
             }
         }
@@ -137,6 +139,27 @@ class PasswordRepository internal constructor(
         if (next.size == _entries.value.size) return@synchronized true
         if (!persist(next)) return@synchronized false
         _entries.value = next
+        true
+    }
+
+    /** 置顶 / 取消置顶。写盘失败时保留原状态并返回 false。 */
+    fun setPinned(id: String, pinned: Boolean): Boolean = synchronized(writeLock) {
+        ensureLoaded()
+        val current = _entries.value.firstOrNull { it.id == id } ?: return@synchronized false
+        if (current.pinned == pinned) return@synchronized true
+        val next = _entries.value.map { if (it.id == id) it.copy(pinned = pinned) else it }
+        if (!persist(next)) return@synchronized false
+        _entries.value = next
+        true
+    }
+
+    /** 清空全部条目。损坏库或写盘失败时保留原状态并返回 false。 */
+    fun clearAll(): Boolean = synchronized(writeLock) {
+        ensureLoaded()
+        if (_loadFailed.value) return@synchronized false
+        if (_entries.value.isEmpty()) return@synchronized true
+        if (!persist(emptyList())) return@synchronized false
+        _entries.value = emptyList()
         true
     }
 

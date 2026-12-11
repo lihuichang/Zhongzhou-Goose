@@ -1431,6 +1431,19 @@
     <string name="password_vault_save_failed">保存失败，请检查存储空间后重试</string>
     <string name="password_vault_delete">删除</string>
     <string name="password_vault_delete_confirm">确定删除「%1$s」吗？此操作不可撤销。</string>
+    <string name="password_vault_search_hint">搜索别名或备注</string>
+    <string name="password_vault_search_empty">没有匹配的条目</string>
+    <string name="password_vault_sort">排序方式</string>
+    <string name="password_vault_sort_added">按添加顺序</string>
+    <string name="password_vault_sort_alias">按别名 A-Z</string>
+    <string name="password_vault_pin">置顶</string>
+    <string name="password_vault_unpin">取消置顶</string>
+    <string name="password_vault_show_in_password_fields">密码框内显示加密短语</string>
+    <string name="password_vault_clear_all">清空全部</string>
+    <string name="password_vault_clear_empty">库是空的，没有可清空的条目</string>
+    <string name="password_vault_clear_confirm">确定清空全部 %1$d 条条目吗？此操作不可撤销，建议先导出备份。</string>
+    <string name="password_vault_clear_success">已清空全部条目</string>
+    <string name="password_vault_clear_biometric_subtitle">验证身份后清空全部条目</string>
     <string name="password_vault_alias">别名</string>
     <string name="password_vault_alias_hint">仅限英文字母，不区分大小写，可重复</string>
     <string name="password_vault_alias_invalid">别名只能包含英文字母</string>
@@ -1477,5 +1490,5 @@
     <string name="password_vault_master_password_warning">主密码只用于加密此外层文件。强度越弱保护越差；忘记主密码将无法恢复备份。</string>
     <string name="password_vault_export_biometric_subtitle">导出前先解除本机密钥保护</string>
     <string name="password_vault_about">说明</string>
-    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于条目较多时对照翻页；不加密条目直接显示内容，密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；原 Keystore 密文不能跨设备使用。\n\n为确保备份安全，建议主密码长度 16 位及以上，包含大小写字母、数字、符号等所有组合！</string>
+    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于条目较多时对照翻页；不加密条目直接显示内容，密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n顶部搜索框可按别名或备注过滤；菜单里可以切换排序方式、置顶常用条目和清空全部。密码框与敏感输入框默认不显示 chip，打开「密码框内显示加密短语」后只显示密钥认证与生物认证条目。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；原 Keystore 密文不能跨设备使用。\n\n为确保备份安全，建议主密码长度 16 位及以上，包含大小写字母、数字、符号等所有组合！</string>
 </resources>

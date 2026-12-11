@@ -34,7 +34,34 @@ class PasswordRepositoryTest {
         assertTrue(repository.loadFailed.value)
         assertNull(repository.add("abc", "", AuthMode.NONE, "text"))
         assertTrue(repository.entries.value.isEmpty())
+        assertFalse(repository.clearAll())
         assertEquals("{ not json", file.readText(Charsets.UTF_8))
+    }
+
+    @Test
+    fun pinningPersistsAndClearAllEmptiesVault() {
+        val dir = temporary.newFolder()
+        val store = PasswordStore(File(dir, "vault.json"))
+        val repository = PasswordRepository(store, null)
+        repository.add("abc", "", AuthMode.NONE, "one")
+        val id = repository.add("def", "", AuthMode.NONE, "two")!!
+
+        assertTrue(repository.setPinned(id, true))
+        assertTrue(store.load().single { it.id == id }.pinned)
+
+        assertTrue(repository.clearAll())
+        assertTrue(repository.entries.value.isEmpty())
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun reencryptingKeepsPinnedState() {
+        val repository = repository(FakeCrypto())
+        val id = repository.add("abc", "", AuthMode.KEY_ONLY, "secret")!!
+        assertTrue(repository.setPinned(id, true))
+
+        assertTrue(repository.update(id, "abc", "", AuthMode.KEY_ONLY, "new-secret"))
+        assertTrue(repository.entries.value.single().pinned)
     }
 
     @Test

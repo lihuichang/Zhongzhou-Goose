@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,6 +35,8 @@ import org.fcitx.fcitx5.android.data.password.PasswordCryptoException
 import org.fcitx.fcitx5.android.data.password.PasswordEntry
 import org.fcitx.fcitx5.android.data.password.PasswordRepository
 import org.fcitx.fcitx5.android.data.password.PasswordVaultCodec
+import org.fcitx.fcitx5.android.data.password.PasswordVaultOrdering
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.password.PasswordBiometricBridge
 import org.fcitx.fcitx5.android.ui.common.OperationStatusView
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
@@ -41,7 +44,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorUi
 import org.fcitx.fcitx5.android.utils.settingsColor
 
 /**
- * 加密短语库管理页：列表 + 新建 / 编辑 / 删除 + 导入导出。
+ * 加密短语库管理页：搜索 + 列表 + 新建 / 编辑 / 删除 + 置顶 / 排序 / 清空 + 导入导出。
  *
  * 纯代码构建，沿用 [SettingsUiActivity] 的 Material 主题和键盘测试入口，
  * 布局方式与 [org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity] 一致。
@@ -50,7 +53,9 @@ import org.fcitx.fcitx5.android.utils.settingsColor
 class PasswordVaultActivity : SettingsUiActivity() {
 
     private val repository by lazy { PasswordRepository.get(this) }
+    private val prefs by lazy { AppPrefs.getInstance().internal }
     private lateinit var list: LinearLayout
+    private var query = ""
 
     private val exportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -74,6 +79,19 @@ class PasswordVaultActivity : SettingsUiActivity() {
             setTitle(R.string.password_vault_title)
             setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
         }
+        val searchLayout = TextInputLayout(this).apply {
+            hint = getString(R.string.password_vault_search_hint)
+            setPadding(dp(16), dp(8), dp(16), 0)
+        }
+        val searchField = TextInputEditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+        }
+        searchLayout.addView(searchField, LinearLayout.LayoutParams(-1, -2))
+        searchField.doAfterTextChanged {
+            query = it?.toString().orEmpty()
+            render()
+        }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(24))
@@ -85,6 +103,7 @@ class PasswordVaultActivity : SettingsUiActivity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(toolbar, LinearLayout.LayoutParams(-1, -2))
+            addView(searchLayout, LinearLayout.LayoutParams(-1, -2))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         setSupportActionBar(toolbar)
@@ -92,7 +111,7 @@ class PasswordVaultActivity : SettingsUiActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                repository.entries.collect { render(it) }
+                repository.entries.collect { render() }
             }
         }
     }
@@ -104,6 +123,21 @@ class PasswordVaultActivity : SettingsUiActivity() {
         menu.add(0, MENU_ABOUT, 1, R.string.password_vault_about)
         menu.add(0, MENU_IMPORT, 2, R.string.password_vault_import)
         menu.add(0, MENU_EXPORT, 3, R.string.password_vault_export)
+        val sortByAlias = prefs.passwordVaultSortByAlias.getValue()
+        val sort = menu.addSubMenu(0, MENU_SORT, 4, R.string.password_vault_sort)
+        sort.add(0, MENU_SORT_ADDED, 0, R.string.password_vault_sort_added).apply {
+            isCheckable = true
+            isChecked = !sortByAlias
+        }
+        sort.add(0, MENU_SORT_ALIAS, 1, R.string.password_vault_sort_alias).apply {
+            isCheckable = true
+            isChecked = sortByAlias
+        }
+        menu.add(0, MENU_SHOW_IN_PASSWORD, 5, R.string.password_vault_show_in_password_fields).apply {
+            isCheckable = true
+            isChecked = prefs.passwordVaultShowInPasswordFields.getValue()
+        }
+        menu.add(0, MENU_CLEAR_ALL, 6, R.string.password_vault_clear_all)
         return true
     }
 
@@ -131,6 +165,25 @@ class PasswordVaultActivity : SettingsUiActivity() {
             true
         }
 
+        MENU_SORT_ADDED, MENU_SORT_ALIAS -> {
+            prefs.passwordVaultSortByAlias.setValue(item.itemId == MENU_SORT_ALIAS)
+            invalidateOptionsMenu()
+            render()
+            true
+        }
+
+        MENU_SHOW_IN_PASSWORD -> {
+            val enabled = !prefs.passwordVaultShowInPasswordFields.getValue()
+            prefs.passwordVaultShowInPasswordFields.setValue(enabled)
+            item.isChecked = enabled
+            true
+        }
+
+        MENU_CLEAR_ALL -> {
+            confirmClearAll()
+            true
+        }
+
         MENU_ABOUT -> {
             showAbout()
             true
@@ -139,15 +192,27 @@ class PasswordVaultActivity : SettingsUiActivity() {
         else -> super.onOptionsItemSelected(item)
     }
 
-    private fun render(entries: List<PasswordEntry>) {
+    private fun render() {
         list.removeAllViews()
+        val entries = repository.entries.value
         if (entries.isEmpty()) {
             list.addView(OperationStatusView(this).apply {
                 show(getString(R.string.password_vault_empty))
             }, cardParams())
             return
         }
-        entries.forEachIndexed { index, entry ->
+        val visible = PasswordVaultOrdering.apply(
+            entries = entries,
+            sortByAlias = prefs.passwordVaultSortByAlias.getValue(),
+            query = query
+        )
+        if (visible.isEmpty()) {
+            list.addView(OperationStatusView(this).apply {
+                show(getString(R.string.password_vault_search_empty))
+            }, cardParams())
+            return
+        }
+        visible.forEachIndexed { index, entry ->
             list.addView(entryRow(index, entry), cardParams())
         }
     }
@@ -206,6 +271,12 @@ class PasswordVaultActivity : SettingsUiActivity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(EditorUi.icon(
                 this@PasswordVaultActivity,
+                if (entry.pinned) R.drawable.ic_baseline_push_pin_24
+                else R.drawable.ic_outline_push_pin_24,
+                if (entry.pinned) R.string.password_vault_unpin else R.string.password_vault_pin
+            ) { setPinned(entry, !entry.pinned) })
+            addView(EditorUi.icon(
+                this@PasswordVaultActivity,
                 R.drawable.ic_baseline_delete_24,
                 R.string.password_vault_delete
             ) { confirmDelete(entry) })
@@ -234,6 +305,59 @@ class PasswordVaultActivity : SettingsUiActivity() {
                 }
             }
             .show()
+    }
+
+    private fun setPinned(entry: PasswordEntry, pinned: Boolean) {
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) { repository.setPinned(entry.id, pinned) }
+            if (!saved) showSaveFailed()
+        }
+    }
+
+    /**
+     * 清空全部：先二次确认，再（设备支持时）要求生物认证，避免误触或他人直接抹掉整库。
+     * 无可用生物识别时按普通确认处理。
+     */
+    private fun confirmClearAll() {
+        if (repository.loadFailed.value) {
+            toast(R.string.password_vault_corrupted_message)
+            return
+        }
+        val count = repository.entries.value.size
+        if (count == 0) {
+            toast(R.string.password_vault_clear_empty)
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.password_vault_clear_all)
+            .setMessage(getString(R.string.password_vault_clear_confirm, count))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.password_vault_clear_all) { _, _ ->
+                clearAllWithAuthentication()
+            }
+            .show()
+    }
+
+    private fun clearAllWithAuthentication() {
+        lifecycleScope.launch {
+            if (PasswordBiometricBridge.isAvailable(this@PasswordVaultActivity)) {
+                val ok = PasswordBiometricBridge.authenticate(
+                    this@PasswordVaultActivity,
+                    getString(R.string.password_vault_biometric_title),
+                    getString(R.string.password_vault_clear_biometric_subtitle)
+                )
+                if (!ok) {
+                    toast(R.string.password_vault_biometric_cancelled)
+                    return@launch
+                }
+            }
+            val cleared = withContext(Dispatchers.IO) { repository.clearAll() }
+            if (cleared) {
+                toast(R.string.password_vault_clear_success)
+            } else {
+                showSaveFailed()
+            }
+        }
     }
 
     private fun showAbout() {
@@ -520,6 +644,11 @@ class PasswordVaultActivity : SettingsUiActivity() {
         const val MENU_ABOUT = MENU_ADD + 1
         const val MENU_IMPORT = MENU_ADD + 2
         const val MENU_EXPORT = MENU_ADD + 3
+        const val MENU_SORT = MENU_ADD + 4
+        const val MENU_SORT_ADDED = MENU_ADD + 5
+        const val MENU_SORT_ALIAS = MENU_ADD + 6
+        const val MENU_SHOW_IN_PASSWORD = MENU_ADD + 7
+        const val MENU_CLEAR_ALL = MENU_ADD + 8
         const val EXPORT_FILE_NAME = "password-vault.enc"
     }
 }

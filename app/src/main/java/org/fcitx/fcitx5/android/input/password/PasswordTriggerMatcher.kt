@@ -27,7 +27,11 @@ object PasswordTriggerMatcher {
             if (alias.isEmpty()) null else IndexedEntry(alias, entry)
         }
 
-    fun matchIndex(index: List<IndexedEntry>, preedit: String): List<PasswordEntry> {
+    fun matchIndex(
+        index: List<IndexedEntry>,
+        preedit: String,
+        include: (PasswordEntry) -> Boolean = { true }
+    ): List<PasswordEntry> {
         val key = normalize(preedit)
         if (key.isEmpty()) return emptyList()
         return index.asSequence()
@@ -36,6 +40,8 @@ object PasswordTriggerMatcher {
                     (key.length == it.alias.length || !key[it.alias.length].isAsciiLetter())
             }
             .map { it.entry }
+            // 先过滤再截断：密码框内只保留加密条目时，不能被前面的明文条目占满名额。
+            .filter(include)
             .take(MAX_SUGGESTIONS)
             .toList()
     }

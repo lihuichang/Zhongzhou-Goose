@@ -53,4 +53,23 @@ class PasswordTriggerMatcherTest {
     fun emptyPreeditNeverMatches() {
         assertTrue(PasswordTriggerMatcher.match(listOf(entry("1", "a")), "").isEmpty())
     }
+
+    @Test
+    fun includeFilterRunsBeforeSuggestionLimit() {
+        val plaintext = (1..PasswordTriggerMatcher.MAX_SUGGESTIONS).map {
+            entry(it.toString(), "pw")
+        }
+        val encrypted = PasswordEntry(
+            id = "enc",
+            alias = "pw",
+            note = "",
+            authMode = AuthMode.KEY_ONLY,
+            cipher = PasswordEntry.CipherBlob("iv", "data")
+        )
+        val matched = PasswordTriggerMatcher.matchIndex(
+            PasswordTriggerMatcher.buildIndex(plaintext + encrypted),
+            "pw"
+        ) { it.authMode != AuthMode.NONE }
+        assertEquals(listOf("enc"), matched.map { it.id })
+    }
 }

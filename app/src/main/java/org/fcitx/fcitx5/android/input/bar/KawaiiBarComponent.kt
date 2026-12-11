@@ -1127,8 +1127,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     /**
      * 输入预编辑变化时刷新加密短语 chip。
      *
-     * 密码输入框内不展示（避免在密码框里再次触发密码填充）。chip 与预编辑共用键盘上方一行，
-     * 不挤占候选栏宽度，因此始终保留完整的 Rime 候选数量。
+     * 密码 / 敏感字段默认不展示（避免在密码框里再次触发密码填充）；用户单独开启
+     * 「密码框内显示加密短语」后，只展示密钥认证与生物认证条目，不把明文快捷短语
+     * 的内容作为 chip 标签暴露在屏幕上。chip 与预编辑共用键盘上方一行，不挤占候选栏宽度，
+     * 因此始终保留完整的 Rime 候选数量。
      */
     private fun currentPasswordAliasIndex(): List<PasswordTriggerMatcher.IndexedEntry> {
         val entries = passwordRepository.entries.value
@@ -1140,15 +1142,21 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     private fun refreshPasswordSuggestion() {
-        val matches = if (isPasswordField) {
+        val allowInPasswordField =
+            prefs.internal.passwordVaultShowInPasswordFields.getValue()
+        val matches = if (isPasswordField && !allowInPasswordField) {
             emptyList()
         } else {
             // 不同方案下 client/panel 预编辑可能不一致（原始编码 vs 展示编码），两处都尝试匹配。
             val index = currentPasswordAliasIndex()
+            val include: (PasswordEntry) -> Boolean = { entry ->
+                !isPasswordField ||
+                    entry.authMode != org.fcitx.fcitx5.android.data.password.AuthMode.NONE
+            }
             sequenceOf(clientPreedit, panelPreedit)
                 .filter { it.isNotEmpty() }
                 .distinct()
-                .flatMap { PasswordTriggerMatcher.matchIndex(index, it).asSequence() }
+                .flatMap { PasswordTriggerMatcher.matchIndex(index, it, include).asSequence() }
                 .distinctBy { it.id }
                 .take(PasswordTriggerMatcher.MAX_SUGGESTIONS)
                 .toList()
