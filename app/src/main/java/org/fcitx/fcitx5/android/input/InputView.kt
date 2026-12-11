@@ -3908,8 +3908,9 @@ class InputView(
         setPadding(horizontal, vertical, horizontal, vertical)
         val shape = GradientDrawable().apply {
             cornerRadius = context.dp(8).toFloat()
+            // 未选中 chip 用键帽底色，避免半透明高亮叠在白色编辑器背景上导致文字看不清。
             setColor(
-                if (spec.selected) theme.genericActiveBackgroundColor else theme.keyPressHighlightColor
+                if (spec.selected) theme.genericActiveBackgroundColor else theme.keyBackgroundColor
             )
         }
         background = RippleDrawable(
