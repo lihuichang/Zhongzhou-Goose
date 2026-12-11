@@ -295,7 +295,7 @@ class WanxiangUpdateActivityTest {
         else {
             assertFalse(indicator.isIndeterminate)
             assertEquals(100, indicator.max)
-            assertEquals(expected.toInt(), indicator.progress)
+            assertEquals(expected, indicator.progress)
         }
     }
 

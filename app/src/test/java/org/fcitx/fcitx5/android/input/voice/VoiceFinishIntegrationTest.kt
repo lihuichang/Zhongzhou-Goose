@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.input.voice
 import android.os.Bundle
 import android.os.Looper
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -74,6 +75,8 @@ class VoiceFinishIntegrationTest {
         saved.forEach { (name, value) -> ReflectionHelpers.setField(manager, name, value) }
     }
 
+    // isClosedForSend 被标记为 delicate API：这里只是断言队列已关闭。
+    @OptIn(DelicateCoroutinesApi::class)
     private fun beginFinish() {
         manager.finish(service)
         shadowOf(Looper.getMainLooper()).idle()

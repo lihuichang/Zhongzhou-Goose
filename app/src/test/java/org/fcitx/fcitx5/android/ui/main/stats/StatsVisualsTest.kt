@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -472,7 +473,8 @@ class StatsVisualsTest {
         assertEquals("9,988 · 99.9%", details.getValue("w").text)
         bars.forEach { bar ->
             val detail = details.getValue(bar.label)
-            assertTrue(detail.textSize >= 10 * context.resources.displayMetrics.scaledDensity - .01f)
+            assertTrue(detail.textSize >= 10 * TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f,
+                context.resources.displayMetrics) - .01f)
             assertTrue(bar.bounds.contains(detail.inkBounds))
         }
 
@@ -603,10 +605,13 @@ class StatsVisualsTest {
             val bar = bars[index]
             assertEquals("${number.format(bar.count)} · ${percent.format(bar.fraction)}", detail.text)
             assertFalse(detail.text.contains('…'))
-            assertTrue(detail.textSize >= 10 * context.resources.displayMetrics.scaledDensity - .01f)
+            assertTrue(detail.textSize >= 10 * TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f,
+                context.resources.displayMetrics) - .01f)
             assertTrue("${detail.text} outside ${bar.bounds}", bar.bounds.contains(detail.inkBounds))
         }
-        assertTrue("The full large value must fit independently of the key label", details.first().textSize < 13 * context.resources.displayMetrics.scaledDensity)
+        assertTrue("The full large value must fit independently of the key label",
+            details.first().textSize < 13 * TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1f,
+                context.resources.displayMetrics))
         render(page).also { try { save(it, "keyboard-share-frequencies-huge-large-3x") } finally { it.recycle() } }
     }
 

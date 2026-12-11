@@ -24,6 +24,7 @@ import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardSearchPagingTest {
     private lateinit var database: ClipboardDatabase

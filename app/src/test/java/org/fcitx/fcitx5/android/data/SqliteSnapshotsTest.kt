@@ -22,6 +22,7 @@ import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = Application::class)
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SqliteSnapshotsTest {
     private lateinit var context: Context
@@ -60,7 +61,7 @@ class SqliteSnapshotsTest {
     @Test fun snapshotIncludesCommittedWalRowsAndOpensAsARealRoomDatabase() {
         pendingWal()
         val rawCopy = File(directory, "raw.db")
-        File(source.path).copyTo(rawCopy)
+        File(requireNotNull(source.path)).copyTo(rawCopy)
         assertEquals(1, count(rawCopy)) // Reproduce why copying the main file loses data.
         val snapshot = File(directory, "snapshot.db")
         SqliteSnapshots.write(source, snapshot)
@@ -78,7 +79,7 @@ class SqliteSnapshotsTest {
     @Test fun oldBackupRecoversItsMatchingWalInsteadOfDiscardingIt() {
         pendingWal()
         val staged = File(directory, "staged.db")
-        File(source.path).copyTo(staged)
+        File(requireNotNull(source.path)).copyTo(staged)
         File(source.path + "-wal").copyTo(File(staged.path + "-wal"))
         File(staged.path + "-shm").writeText("unusable locks from another device")
         val recovered = File(directory, "rec.db")
@@ -91,7 +92,7 @@ class SqliteSnapshotsTest {
         pendingWal()
         source.execSQL("PRAGMA user_version=8")
         val staged = File(directory, "next.db")
-        File(source.path).copyTo(staged)
+        File(requireNotNull(source.path)).copyTo(staged)
         File(source.path + "-wal").copyTo(File(staged.path + "-wal"))
         val recovered = File(directory, "next-snap.db")
         SqliteSnapshots.recoverStaged(staged, recovered)

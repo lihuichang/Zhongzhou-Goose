@@ -40,6 +40,7 @@ import java.util.concurrent.Executor
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 @LooperMode(LooperMode.Mode.PAUSED)
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardNotificationTest {
     private val entries = CopyOnWriteArrayList<String>()

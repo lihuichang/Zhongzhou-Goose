@@ -14,6 +14,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,7 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 「副标签侧边位置」里的左右是**物理**左右：布局方向为 RTL 时也不能翻面。
+ * 「副标签四角分配」里的左右是**物理**左右：布局方向为 RTL 时也不能翻面。
  *
  * 角落定位用的是 leftMargin/rightMargin 这类绝对边距，文字对齐也必须用 LEFT/RIGHT；
  * 混用 Gravity.START/END 会在 RTL 下把文字画到另一边（边距在左、字形在右）。
@@ -36,6 +37,13 @@ import org.robolectric.annotation.GraphicsMode
 )
 class AltLabelSideDirectionTest {
     private val context get() = RuntimeEnvironment.getApplication()
+
+    /** 偏好是进程级单例：每个用例先写回默认值，避免上一个用例的所选侧泄漏进来。 */
+    @Before
+    fun resetAltLabelPrefs() {
+        ThemeManager.prefs.altLabelOnSide.setValue(false)
+        ThemeManager.prefs.altLabelSide.setValue(AltLabelSide.Right)
+    }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
@@ -125,7 +133,8 @@ class AltLabelSideDirectionTest {
     @Test
     fun rtlKeepsBothDirectionalLabelsOnTheChosenPhysicalSide() {
         try {
-            ThemeManager.prefs.altLabelOnSide.setValue(true)
+            // 关闭侧边开关时由「副标签四角分配」决定列：上标签落在所选侧，下标签落在另一侧。
+            ThemeManager.prefs.altLabelOnSide.setValue(false)
             for (layoutDirection in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 for (atLeft in listOf(true, false)) {
                     ThemeManager.prefs.altLabelSide.setValue(
@@ -134,12 +143,12 @@ class AltLabelSideDirectionTest {
                     val key = directionalKey()
                     key.refreshAltTextLayout()
                     layout(key, layoutDirection)
-                    for (label in listOf(key.altText, key.altText1)) {
+                    for ((label, onLeft) in listOf(key.altText to atLeft, key.altText1 to !atLeft)) {
                         assertResolvedGravity(
-                            label, layoutDirection, if (atLeft) Gravity.LEFT else Gravity.RIGHT
+                            label, layoutDirection, if (onLeft) Gravity.LEFT else Gravity.RIGHT
                         )
                         assertOnSide(
-                            label, atLeft,
+                            label, onLeft,
                             "dir=" + layoutDirection + ", atLeft=" + atLeft +
                                     ", text=" + label.text
                         )
@@ -151,6 +160,7 @@ class AltLabelSideDirectionTest {
             }
         } finally {
             ThemeManager.prefs.altLabelOnSide.setValue(false)
+            ThemeManager.prefs.altLabelSide.setValue(AltLabelSide.Right)
         }
     }
 }

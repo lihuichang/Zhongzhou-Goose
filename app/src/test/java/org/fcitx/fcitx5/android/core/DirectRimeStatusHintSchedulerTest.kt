@@ -234,7 +234,9 @@ private class HintTestOwner : CoroutineDispatcher(), Delay {
 
     fun advanceTo(target: Long) {
         require(target >= now)
-        while (tasks.isNotEmpty() && tasks.peek().at <= target) {
+        while (true) {
+            val next = tasks.peek() ?: break
+            if (next.at > target) break
             val task = tasks.remove()
             now = maxOf(now, task.at)
             if (!task.cancelled) task.block.run()

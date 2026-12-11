@@ -49,6 +49,7 @@ import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "zh-rCN-w393dp-h851dp-mdpi", application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])

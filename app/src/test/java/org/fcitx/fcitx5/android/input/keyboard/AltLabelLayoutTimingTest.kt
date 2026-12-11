@@ -38,6 +38,9 @@ class AltLabelLayoutTimingTest {
     @Before fun useBottomLabels() {
         ThemeManager.prefs.punctuationPosition.setValue(PunctuationPosition.Bottom)
         ThemeManager.prefs.moveMainTextForAltLabel.setValue(true)
+        // 偏好是进程级单例：显式写回默认值，避免上一个用例中途失败后把选项留给后面的用例。
+        ThemeManager.prefs.altLabelOnSide.setValue(false)
+        ThemeManager.prefs.altLabelSide.setValue(AltLabelSide.Right)
     }
 
     private fun layout(key: KeyView, heightDp: Int) {
@@ -46,13 +49,16 @@ class AltLabelLayoutTimingTest {
         key.layout(0, 0, key.measuredWidth, key.measuredHeight)
     }
 
-    private fun assertCorner(label: TextView, bottom: Boolean) {
+    private fun assertCorner(label: TextView, bottom: Boolean, atLeft: Boolean = false) {
         assertEquals(View.VISIBLE, label.visibility)
         // 设置里的左右是物理左右，RTL 下也不能翻面。
-        assertEquals(Gravity.RIGHT, label.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertEquals(if (atLeft) Gravity.LEFT else Gravity.RIGHT,
+            label.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
         val parent = label.parent as View
         val params = label.layoutParams as ConstraintLayout.LayoutParams
-        assertEquals("New corner constraints must be measured before children are laid out",
+        if (atLeft) assertEquals("New corner constraints must be measured before children are laid out",
+            params.leftMargin, label.left)
+        else assertEquals("New corner constraints must be measured before children are laid out",
             parent.width - params.rightMargin, label.right)
         if (bottom) assertEquals(parent.height - params.bottomMargin, label.bottom)
         else assertEquals(params.topMargin, label.top)
@@ -66,7 +72,8 @@ class AltLabelLayoutTimingTest {
             val def = LayoutJsonUtils.createKeyDef(requireNotNull(LayoutJsonUtils.parseKeyJson(row[index].jsonObject)))!!
             val key = AltTextKeyView(context, ThemePreset.PixelLight, def.appearance as KeyDef.Appearance.AltText)
             layout(key, 40)
-            assertCorner(key.altText1, bottom = true)
+            // 默认 Right 方案：下滑标签落在左下角。
+            assertCorner(key.altText1, bottom = true, atLeft = true)
             assertTrue(key.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
             assertFalse(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
         }
@@ -80,6 +87,10 @@ class AltLabelLayoutTimingTest {
         assertTrue(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Down))
     }
 
+    /**
+     * 关闭「副标签显示在侧边」时按「副标签四角分配」落角：默认 Right 方案是右上=上滑、
+     * 左下=下滑。
+     */
     @Test fun directionalTextAndIconLabelsUseBothCornersImmediately() {
         val text = AltTextKeyView(context, ThemePreset.PixelLight,
             KeyDef.Appearance.AltText("1", "!", "1", 23f, altText1 = "@").apply {
@@ -91,14 +102,14 @@ class AltLabelLayoutTimingTest {
             })
         layout(text, 40)
         assertCorner(text.altText, bottom = false)
-        assertCorner(text.altText1, bottom = true)
+        assertCorner(text.altText1, bottom = true, atLeft = true)
         layout(image, 40)
         assertCorner(image.altText, bottom = false)
-        assertCorner(image.altText1, bottom = true)
+        assertCorner(image.altText1, bottom = true, atLeft = true)
     }
 
-    /** 主题里手动指定侧边后，标签贴到所选侧；滑动方向仍由标签在上/在下决定。 */
-    @Test fun sidePreferencePlacesDirectionalLabelsOnTheChosenSide() {
+    /** 关闭侧边开关时由「副标签四角分配」决定落在哪一列；滑动方向仍由标签在上/在下决定。 */
+    @Test fun fourCornerOptionPlacesDirectionalLabelsOnTheChosenSide() {
         val text = AltTextKeyView(context, ThemePreset.PixelLight,
             KeyDef.Appearance.AltText("1", "!", "1", 23f, altText1 = "@").apply {
                 directionalSwipeLabels = true
@@ -109,26 +120,57 @@ class AltLabelLayoutTimingTest {
             })
         try {
             for (atLeft in listOf(true, false)) {
-                ThemeManager.prefs.altLabelOnSide.setValue(true)
+                ThemeManager.prefs.altLabelOnSide.setValue(false)
                 ThemeManager.prefs.altLabelSide.setValue(if (atLeft) AltLabelSide.Left else AltLabelSide.Right)
                 text.refreshAltTextLayout()
                 image.refreshAltTextLayout()
-                assertSidePlacement(text, text.altText, text.altText1, atLeft)
-                assertSidePlacement(image, image.altText, image.altText1, atLeft)
+                assertCornerPlacement(text, text.altText, text.altText1, atLeft)
+                assertCornerPlacement(image, image.altText, image.altText1, atLeft)
             }
         } finally {
-            ThemeManager.prefs.altLabelOnSide.setValue(false)
+            ThemeManager.prefs.altLabelSide.setValue(AltLabelSide.Right)
         }
     }
 
-    private fun assertSidePlacement(key: KeyView, up: TextView, down: TextView, atLeft: Boolean) {
+    /** 上标签落在选项那一列，下标签落在另一列；动作方向不跟着位置变。 */
+    private fun assertCornerPlacement(key: KeyView, up: TextView, down: TextView, atLeft: Boolean) {
         layout(key, 40)
-        assertSide(up, atLeft, bottom = false)
-        assertSide(down, atLeft, bottom = true)
-        // 位置变了，动作方向不变：上标签仍上滑、下标签仍下滑。
+        assertCorner(up, bottom = false, atLeft = atLeft)
+        assertCorner(down, bottom = true, atLeft = !atLeft)
         val swipe = key as SwipeHintAwareKeyView
-        assertTrue(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
+        assertTrue(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Down))
         assertTrue(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
+    }
+
+    /** 开启「副标签显示在侧边」后走十字布局：上/下标签居中，左/右标签贴两侧中部。 */
+    @Test fun sideSwitchCentersUpDownLabelsAndPutsSideLabelsOnEdges() {
+        val key = AltTextKeyView(context, ThemePreset.PixelLight,
+            KeyDef.Appearance.AltText("1", "!", "1", 23f, altText1 = "@", altText2 = "(", altText3 = ")")
+                .apply { directionalSwipeLabels = true })
+        try {
+            ThemeManager.prefs.altLabelOnSide.setValue(true)
+            key.refreshAltTextLayout()
+            layout(key, 64)
+            val parent = key.altText.parent as View
+            for (label in listOf(key.altText, key.altText1)) {
+                assertEquals(View.VISIBLE, label.visibility)
+                assertEquals(Gravity.CENTER, label.gravity)
+                assertEquals(parent.width / 2f, (label.left + label.right) / 2f, 1f)
+            }
+            assertTrue(key.altText.top >= 0)
+            assertTrue(key.altText1.bottom <= parent.height)
+            val left = key.altText2
+            val right = key.altText3
+            assertEquals(View.VISIBLE, left.visibility)
+            assertEquals(View.VISIBLE, right.visibility)
+            assertEquals((left.layoutParams as ConstraintLayout.LayoutParams).leftMargin, left.left)
+            assertEquals(parent.width - (right.layoutParams as ConstraintLayout.LayoutParams).rightMargin,
+                right.right)
+            assertEquals(parent.height / 2f, (left.top + left.bottom) / 2f, 1f)
+            assertEquals(parent.height / 2f, (right.top + right.bottom) / 2f, 1f)
+        } finally {
+            ThemeManager.prefs.altLabelOnSide.setValue(false)
+        }
     }
 
     /** 单个标点副标签（字母键默认形态）同样跟随侧边设置，且不再受键高影响。 */
@@ -162,7 +204,8 @@ class AltLabelLayoutTimingTest {
         else assertEquals(params.topMargin, label.top)
     }
 
-    @Test fun reusedKeysUpdateWithinTheSameTraversalWhenRowHeightChanges() {
+    /** 方向性标签固定落角，不再随键高在「上下堆叠」和「角落」之间来回切。 */
+    @Test fun reusedKeysKeepCombinedCornersAcrossTraversals() {
         val text = AltTextKeyView(context, ThemePreset.PixelLight,
             KeyDef.Appearance.AltText("1", "!", "1", 23f, altText1 = "@").apply {
                 directionalSwipeLabels = true
@@ -173,13 +216,11 @@ class AltLabelLayoutTimingTest {
             })
         repeat(2) {
             for (key in listOf(text, image)) layout(key, 64)
-            assertEquals(Gravity.CENTER, text.altText.gravity)
-            assertEquals(Gravity.CENTER, image.altText.gravity)
             for (key in listOf(text, image)) layout(key, 40)
             assertCorner(text.altText, bottom = false)
-            assertCorner(text.altText1, bottom = true)
+            assertCorner(text.altText1, bottom = true, atLeft = true)
             assertCorner(image.altText, bottom = false)
-            assertCorner(image.altText1, bottom = true)
+            assertCorner(image.altText1, bottom = true, atLeft = true)
         }
     }
 
@@ -259,11 +300,8 @@ class AltLabelLayoutTimingTest {
                     views.map { Rect(it.left, it.top, it.right, it.bottom) })
                 if (height >= 52) {
                     val parent = views.first().parent as View
+                    // 四角布局里主字符始终居中，标签贴角，所以开关两个状态下的边界必须一致。
                     assertEquals(parent.height / 2f, (views.first().top + views.first().bottom) / 2f, 1f)
-                    views.drop(1).forEach { label ->
-                        assertEquals(Gravity.CENTER, (label as TextView).gravity)
-                        assertEquals(parent.width / 2f, (label.left + label.right) / 2f, 1f)
-                    }
                 }
             }
         }

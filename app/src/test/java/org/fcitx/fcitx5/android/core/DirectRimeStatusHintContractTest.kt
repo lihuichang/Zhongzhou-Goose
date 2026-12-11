@@ -143,12 +143,12 @@ class DirectRimeStatusHintContractTest {
         val registry = ReflectionHelpers.getField<FcitxLifecycleRegistry>(backend, "registry")
         registry.postEvent(FcitxLifecycle.Event.ON_START)
         registry.postEvent(FcitxLifecycle.Event.ON_READY)
-        val ownerThread = withContext(owner) { Thread.currentThread().id }
+        val ownerThread = withContext(owner) { Thread.currentThread() }
         native.onStop = {
             assertEquals("", hint.text)
             assertEquals(0L, hint.id)
             assertNotEquals(generation, backend.inputSession)
-            assertEquals(ownerThread, Thread.currentThread().id)
+            assertSame(ownerThread, Thread.currentThread())
         }
 
         backend.stop()

@@ -39,7 +39,7 @@ class ThemeAssetTransactionTest {
             staged
         }
         assertEquals("old image", old.readText())
-        assertEquals(root.canonicalFile, assets.cropped.parentFile.parentFile)
+        assertEquals(root.canonicalFile, requireNotNull(assets.cropped.parentFile).parentFile)
         assertNotEquals(crop, assets.cropped)
         assertTrue(assets.cropped.isFile)
         assertTrue(source.isFile)

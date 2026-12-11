@@ -226,7 +226,7 @@ class InputStatsTest {
         useStats { stats ->
             stats.setEnabled(true)
             val oldEpoch = stats.recordingEpoch
-            val enqueueLock = InputStats::class.java.getDeclaredField("enqueueLock").apply { isAccessible = true }.get(stats)
+            val enqueueLock = requireNotNull(InputStats::class.java.getDeclaredField("enqueueLock").apply { isAccessible = true }.get(stats))
             lateinit var oldSnapshot: Deferred<StatsSnapshot>
             lateinit var reset: Deferred<Unit>
             synchronized(enqueueLock) {
@@ -267,7 +267,7 @@ class InputStatsTest {
     @Test fun queuedSessionBoundariesRemainSeparateWhenInputIsQueuedBetweenThem() = runBlocking {
         useStats { stats ->
             stats.setEnabled(true)
-            val enqueueLock = InputStats::class.java.getDeclaredField("enqueueLock").apply { isAccessible = true }.get(stats)
+            val enqueueLock = requireNotNull(InputStats::class.java.getDeclaredField("enqueueLock").apply { isAccessible = true }.get(stats))
             // Holding the producer lock keeps the actor at its first key's accounting step,
             // making the lifecycle sequence deterministic without relying on slow storage.
             synchronized(enqueueLock) {

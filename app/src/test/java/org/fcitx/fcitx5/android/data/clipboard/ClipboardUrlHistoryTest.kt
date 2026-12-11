@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardUrlHistoryTest {
     private suspend fun search(query: String): List<ClipboardEntry> =

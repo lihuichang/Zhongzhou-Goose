@@ -7,6 +7,7 @@ import android.os.Looper
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
@@ -124,7 +125,8 @@ class PagingCandidateViewAdapterTest {
         val text = (holder.ui.root.getChildAt(0) as ViewGroup).getChildAt(0) as AutoScaleTextView
         assertEquals("body comment", text.text.toString())
         assertEquals(Typeface.SERIF, text.typeface)
-        assertEquals(28f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
+        assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f, text.resources.displayMetrics),
+            text.textSize, 0.01f)
         val commentPaint = TextPaint(text.paint).apply {
             (text.text as Spanned).getSpans(5, 6, CharacterStyle::class.java).forEach { it.updateDrawState(this) }
         }

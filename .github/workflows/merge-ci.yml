@@ -29,7 +29,6 @@ jobs:
     name: Build signed ${{ matrix.abi }} Release
     runs-on: ubuntu-22.04
     strategy:
-      # 四个 ABI 必须同时成功才发布；任何一路失败都取消其余构建并跳过 Release。
       fail-fast: true
       matrix:
         abi:
@@ -178,7 +177,7 @@ jobs:
 
   nightly_release:
     needs: [build_commit, unit_test]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/merge/Zhongzhou-Goose'
     runs-on: ubuntu-22.04
     permissions:
       contents: write

@@ -57,9 +57,10 @@ class ThemeImportSafetyTest {
             assertEquals("old source", oldSource.readText())
         }
         val imported = ThemeFilesManager.importTheme(zip(replacement).inputStream(), name).getOrThrow().second
-        assertNotEquals(oldCrop.canonicalPath, File(imported.backgroundImage!!.croppedFilePath).canonicalPath)
+        val background = requireNotNull(imported.backgroundImage)
+        assertNotEquals(oldCrop.canonicalPath, File(background.croppedFilePath).canonicalPath)
         assertEquals("old crop", oldCrop.readText())
-        assertArrayEquals(byteArrayOf(1, 2), File(imported.backgroundImage!!.croppedFilePath).readBytes())
+        assertArrayEquals(byteArrayOf(1, 2), File(background.croppedFilePath).readBytes())
         ThemeFilesManager.deleteThemeFiles(imported)
     }
 

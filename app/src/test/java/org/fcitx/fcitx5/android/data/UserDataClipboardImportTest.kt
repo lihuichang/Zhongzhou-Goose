@@ -18,6 +18,7 @@ import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class, org.fcitx.fcitx5.android.testing.ShortCacheContextShadow::class])
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class UserDataClipboardImportTest {
     private fun archive(entries: Map<String, ByteArray>): ByteArray {

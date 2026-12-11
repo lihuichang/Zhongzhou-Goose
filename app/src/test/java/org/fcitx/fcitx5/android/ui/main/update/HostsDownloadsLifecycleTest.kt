@@ -33,8 +33,8 @@ class HostsDownloadsLifecycleTest {
     @Before fun setup() {
         WorkManagerTestInitHelper.initializeTestWorkManager(context, Configuration.Builder()
             .setExecutor(SynchronousExecutor()).setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(appContext: Context, workerClassName: String, parameters: WorkerParameters): ListenableWorker? =
-                    if (workerClassName == HostsDownloadWorker::class.java.name) ControlledWorker(appContext, parameters, ready, finish) else null
+                override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
+                    if (workerClassName == HostsDownloadWorker::class.java.name) ControlledWorker(appContext, workerParameters, ready, finish) else null
             }).build())
     }
     @After fun close() {

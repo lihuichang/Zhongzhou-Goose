@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -88,7 +89,8 @@ class CandidateRenderingStateTest {
         installFonts(body = Typeface.SERIF, bodySize = 28f, commentSize = 18f)
         ui.refreshConfiguredFont()
         assertEquals(Typeface.SERIF, text.typeface)
-        assertEquals(28f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
+        assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f, text.resources.displayMetrics),
+            text.textSize, 0.01f)
         assertEquals(original.toString(), text.text.toString())
         assertTrue("Font and size changes must still remeasure", text.isLayoutRequested)
     }

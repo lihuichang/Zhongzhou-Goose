@@ -5,7 +5,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -107,7 +106,7 @@ class JsNetworkCloseRaceTest {
         val streams = streams(scope)
         val state = Class.forName(JsAppStreams::class.java.name + "\$ActiveStream")
             .getDeclaredConstructor(String::class.java).apply { isAccessible = true }.newInstance("1")
-        invoke(state, "attachJob", waiting as Job)
+        invoke(state, "attachJob", waiting)
         val map = RemovingLastEntryMap().apply { put("1", state) }
         replaceMap(streams, "activeStreams", map)
         try {

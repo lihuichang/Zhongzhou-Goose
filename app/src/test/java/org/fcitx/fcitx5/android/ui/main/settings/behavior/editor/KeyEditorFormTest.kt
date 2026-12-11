@@ -146,7 +146,7 @@ class KeyEditorFormTest {
         form.acceptMacroResult(result("changedUp"))
         val down = swipeGroup(form.view as ViewGroup, activity, R.string.swipe_down)
         assertTrue(editEvent(down, activity, R.string.text_keyboard_layout_macro_swipe_down_event).performClick())
-        assertEquals("swipeDown", launched!!.getStringExtra(MacroEditorDialogFragment.EXTRA_TARGET_TOKEN))
+        assertEquals("swipeDown", launched.getStringExtra(MacroEditorDialogFragment.EXTRA_TARGET_TOKEN))
         val recreated = KeyEditorForm(activity, args, Bundle().also(form::saveState))
         activity.setContentView(recreated.view)
         recreated.acceptMacroResult(result("changedDn"))
@@ -194,7 +194,7 @@ class KeyEditorFormTest {
         assertFalse(emitted!!.containsKey("weight"))
         width.setText("32")
         assertTrue(inspector.validate())
-        assertEquals(0.32f, emitted?.get("weight"))
+        assertEquals(0.32f, emitted.get("weight"))
     }
 
     @Test fun openingAKeyDoesNotPublishImplicitDefaultsAsAnEdit() = page { activity ->

@@ -16,7 +16,7 @@ class UserDataRestoreProcessTest {
         val classpath = (generateSequence(javaClass.classLoader) { it.parent }
             .filterIsInstance<URLClassLoader>().flatMap { it.urLs.asSequence() }
             .filter { it.protocol == "file" }.map { File(it.toURI()).path }.toList() +
-            System.getProperty("java.class.path").split(File.pathSeparator)).distinct().joinToString(File.pathSeparator)
+            requireNotNull(System.getProperty("java.class.path")).split(File.pathSeparator)).distinct().joinToString(File.pathSeparator)
         for (window in listOf("staging", "1", "2", "3", "4", "committed")) {
             val home = temp.newFolder("window-$window")
             val log = File(home, "child.log")

@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.voice
 import android.os.Bundle
 import android.os.Looper
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -278,6 +279,8 @@ class VoicePcmHandoverIntegrationTest {
         assertEquals(listOf("Provider too slow: voice PCM queue full"), errors.toList())
     }
 
+    // isClosedForSend 被标记为 delicate API：这里只是断言队列已关闭。
+    @OptIn(DelicateCoroutinesApi::class)
     @Test fun failedReplayNeverPublishesAPartialQueue() {
         seed(31)
         val queue = channel(1)
@@ -290,6 +293,7 @@ class VoicePcmHandoverIntegrationTest {
         assertEquals(listOf("Provider too slow: voice PCM queue full"), errors.toList())
     }
 
+    @OptIn(DelicateCoroutinesApi::class)
     @Test fun staleGenerationCannotHandoverOrEnqueueIntoTheReplacement() {
         seed(2)
         val replacement = channel(31)

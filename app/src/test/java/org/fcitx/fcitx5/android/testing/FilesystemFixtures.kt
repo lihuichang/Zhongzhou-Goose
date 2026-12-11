@@ -12,7 +12,7 @@ object FilesystemFixtures {
         try { return Files.createSymbolicLink(link, target) }
         catch (error: FileSystemException) {
             val reason = error.reason.orEmpty()
-            if (System.getProperty("os.name").startsWith("Windows") &&
+            if (requireNotNull(System.getProperty("os.name")).startsWith("Windows") &&
                 (reason.contains("privilege", ignoreCase = true) || reason.contains("所需的特权"))) {
                 Assume.assumeNoException("Host lacks symbolic-link privilege; required on Linux CI", error)
             }

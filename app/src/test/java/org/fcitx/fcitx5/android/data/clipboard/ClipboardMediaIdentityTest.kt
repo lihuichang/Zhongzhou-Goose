@@ -32,6 +32,7 @@ import java.nio.file.LinkOption
 @Config(sdk = [28], application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class, ClipboardFileProviderTestShadow::class],
     instrumentedPackages = ["androidx.core.content.FileProvider"])
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardMediaIdentityTest {
     @Test fun aMutableSourceRequiresMatchingBytesWhileUnchangedCopiesReuseTheSnapshot() = runBlocking {

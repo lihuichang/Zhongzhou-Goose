@@ -91,8 +91,8 @@ class WanxiangUpdateWorkerTest {
         return TestListenableWorkerBuilder.from(context, WanxiangUpdateWorker::class.java).setId(id).setRunAttemptCount(attempt)
             .setInputData(workDataOf(WanxiangUpdateWorker.TARGET to Json.encodeToString(WanxiangTarget("rime", user.canonicalPath))))
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(appContext: Context, workerClassName: String, parameters: WorkerParameters) =
-                    WanxiangUpdateWorker(appContext, parameters, host)
+                override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
+                    WanxiangUpdateWorker(appContext, workerParameters, host)
             })
             .setProgressUpdater { _, _, data -> progress += data; progressGate?.invoke(data) ?: immediate() }
             .setForegroundUpdater { _, _, info -> foregrounds += info; immediate() }

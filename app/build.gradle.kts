@@ -64,8 +64,8 @@ android {
     }
 
 
-    sourceSets.getByName("main").kotlin.srcDir("../direct-rime/src/engine/java")
-    sourceSets.getByName("androidTest").assets.srcDir("../direct-rime/src/main/assets")
+    sourceSets.getByName("main").kotlin.directories.add("../direct-rime/src/engine/java")
+    sourceSets.getByName("androidTest").assets.directories.add("../direct-rime/src/main/assets")
 
     androidResources {
         @Suppress("UnstableApiUsage")
@@ -109,7 +109,10 @@ run {
             rename { "rime-sdk-manifest.json" }
         }
     }
-    android.sourceSets.getByName("main").assets.setSrcDirs(listOf(directAssets))
+    android.sourceSets.getByName("main").assets.directories.apply {
+        clear()
+        add(directAssets.get().asFile.absolutePath)
+    }
     tasks.named<DataDescriptorPlugin.DataDescriptorTask>("generateDataDescriptor") {
         dependsOn(prepareDirectRimeAssets)
         inputDir.set(directAssets)

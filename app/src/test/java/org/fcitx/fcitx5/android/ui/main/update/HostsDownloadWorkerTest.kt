@@ -40,8 +40,8 @@ class HostsDownloadWorkerTest {
             .setInputData(workDataOf(HostsDownloadWorker.ASSET to Json.encodeToString(asset),
                 HostsDownloadWorker.URL to asset.browserDownloadUrl, HostsDownloadWorker.NAME to asset.name))
             .setWorkerFactory(object : WorkerFactory() {
-                override fun createWorker(appContext: Context, workerClassName: String, parameters: WorkerParameters) =
-                    HostsDownloadWorker(appContext, parameters, OkHttpClient())
+                override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
+                    HostsDownloadWorker(appContext, workerParameters, OkHttpClient())
             }).build()
 
     @Test fun actualWorkerVerifiesThenPublishesAndReturnsADurableOutputUri() = runBlocking {

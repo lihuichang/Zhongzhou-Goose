@@ -71,6 +71,8 @@ class RimeEnginePluginsTest {
                 }
             }
         })
+        // Robolectric 4.17 把 resolve-info 相关的影子 API 全部标了弃用，暂无替代实现。
+        @Suppress("DEPRECATION")
         shadowOf(manager).addResolveInfoForIntent(
             Intent(RimeEnginePlugins.DISCOVERY_ACTION).apply {
                 addCategory(Intent.CATEGORY_DEFAULT)

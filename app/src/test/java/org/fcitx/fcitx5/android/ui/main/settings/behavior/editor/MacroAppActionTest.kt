@@ -75,7 +75,7 @@ class MacroAppActionTest {
             assertTrue(confirm.isEnabled)
             confirm.performClick()
             assertEquals(Activity.RESULT_OK, result!!.getInt(MacroEditorDialogFragment.RESULT_CODE))
-            val resultIntent = result!!.parcelable<Intent>(MacroEditorDialogFragment.RESULT_DATA)!!
+            val resultIntent = result.parcelable<Intent>(MacroEditorDialogFragment.RESULT_DATA)!!
             val steps = Json.decodeFromString<List<MacroStep>>(
                 resultIntent.getStringExtra(MacroEditorDialogFragment.EXTRA_MACRO_RESULT_JSON)!!)
             assertEquals(listOf(MacroStep.AppAction("settings_input_stats")), steps)

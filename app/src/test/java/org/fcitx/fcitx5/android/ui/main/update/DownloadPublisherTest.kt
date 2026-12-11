@@ -94,7 +94,7 @@ class DownloadPublisherTest {
         val files = verified(); media.crashAfterPublish = true; media.suffixFinalName = true
         try { DownloadPublisher(context).publish(files, asset) { }; fail("Must interrupt") } catch (_: IOException) { }
         assertNotNull(files.read().pendingUri)
-        val reopened = DownloadFiles(files.directory.parentFile, UUID.fromString(files.directory.name))
+        val reopened = DownloadFiles(requireNotNull(files.directory.parentFile), UUID.fromString(files.directory.name))
         val uri = DownloadPublisher(context).publish(reopened, asset) { }
         assertEquals(1, media.insertions); assertEquals(uri.toString(), reopened.read().publishedUri)
     }

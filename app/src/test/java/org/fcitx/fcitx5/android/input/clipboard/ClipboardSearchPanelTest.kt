@@ -60,6 +60,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w393dp-h851dp-mdpi", application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])
+@Suppress("DEPRECATION") // Robolectric 4.17 弃用了 @SQLiteMode，暂无替代注解。
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardSearchPanelTest {
     private val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
