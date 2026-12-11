@@ -72,10 +72,11 @@ class ThemeFragment : Fragment() {
 
         val viewPager = ViewPager2(this).apply {
             adapter = object : FragmentStateAdapter(this@ThemeFragment) {
-                override fun getItemCount() = 2
+                override fun getItemCount() = 3
                 override fun createFragment(position: Int): Fragment = when (position) {
                     0 -> ThemeListFragment()
-                    else -> ThemeSettingsFragment()
+                    1 -> ThemeSettingsFragment()
+                    else -> KeyEffectSettingsFragment()
                 }
             }
         }.also { this@ThemeFragment.viewPager = it }
@@ -84,7 +85,8 @@ class ThemeFragment : Fragment() {
             tab.text = getString(
                 when (position) {
                     0 -> R.string.theme_library
-                    else -> R.string.keyboard_style
+                    1 -> R.string.keyboard_style
+                    else -> R.string.key_effect_tab
                 }
             )
         }.attach()
@@ -139,17 +141,21 @@ class ThemeFragment : Fragment() {
     /**
      * 搜索跳转过来的目标项若属于「配置」tab，先把 ViewPager 切过去。
      *
-     * 必要性：两个 tab 由 [FragmentStateAdapter] 惰性创建，默认只建 tab 0。
-     * 若不切换，`ThemeSettingsFragment` 根本不会被创建，也就没人去消费
+     * 必要性：后面的 tab 由 [FragmentStateAdapter] 惰性创建，默认只建 tab 0。
+     * 若不切换，对应的设置页根本不会被创建，也就没人去消费
      * [MainViewModel] 里的滚动键——用户会停在主题列表页，看不到跳转效果。
      *
-     * 判断依据是「该键是否登记在 ThemePrefs」而不是硬编码键名，
+     * 判断依据是「该键属于按键特效页」或「该键登记在 ThemePrefs」而不是硬编码键名，
      * 这样以后往 ThemePrefs 加项不必同步改这里。
      */
     private fun maybeOpenConfigTab() {
         val key = viewModel.peekPendingPreferenceScrollKey() ?: return
-        if (ThemeManager.prefs.managedPreferences.containsKey(key)) {
-            viewPager?.setCurrentItem(CONFIG_TAB_INDEX, false)
+        when {
+            key in ThemeManager.prefs.effectPagePrefNames ->
+                viewPager?.setCurrentItem(EFFECT_TAB_INDEX, false)
+
+            ThemeManager.prefs.managedPreferences.containsKey(key) ->
+                viewPager?.setCurrentItem(CONFIG_TAB_INDEX, false)
         }
     }
 
@@ -164,6 +170,7 @@ class ThemeFragment : Fragment() {
 
     private companion object {
         const val CONFIG_TAB_INDEX = 1
+        const val EFFECT_TAB_INDEX = 2
     }
 
 }

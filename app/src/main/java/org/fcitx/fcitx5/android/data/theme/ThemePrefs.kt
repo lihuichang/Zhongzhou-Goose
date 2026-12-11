@@ -5,15 +5,19 @@
 
 package org.fcitx.fcitx5.android.data.theme
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.content.edit
+import androidx.preference.Preference
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceCategory
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceEnum
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
+import org.fcitx.fcitx5.android.input.keyboard.KeyEffectStyle
 
 class ThemePrefs(sharedPreferences: SharedPreferences) :
     ManagedPreferenceCategory(R.string.theme, sharedPreferences) {
@@ -50,6 +54,129 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     }
 
     val keyRippleMode = enumList(R.string.key_ripple_mode, "key_ripple_mode", KeyRippleMode.None)
+
+    // 柔性反馈：按键按下时的果冻形变，默认关闭，避免改变原有的按键观感。
+    val keyJellyEnabled = switch(R.string.key_jelly_enable, "key_jelly_enabled", false)
+
+    val keyJellyScale = int(
+        R.string.key_jelly_scale,
+        "key_jelly_scale",
+        50,
+        10,
+        80,
+        "%",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyDuration = int(
+        R.string.key_jelly_duration,
+        "key_jelly_duration",
+        500,
+        100,
+        1000,
+        "ms",
+        50,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyTilt = int(
+        R.string.key_jelly_tilt,
+        "key_jelly_tilt",
+        0,
+        0,
+        90,
+        "°",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyBgSquash = int(
+        R.string.key_jelly_bg_squash,
+        "key_jelly_bg_squash",
+        75,
+        0,
+        100,
+        "%",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    // 「指尖生花」打字特效：默认关闭。
+    val keyEffectEnabled = switch(R.string.key_effect_enable, "key_effect_enabled", false)
+
+    val keyEffectStyle = enumList(
+        R.string.key_effect_style,
+        "key_effect_style",
+        KeyEffectStyle.OFF,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectSpeed = int(
+        R.string.key_effect_speed,
+        "key_effect_speed",
+        100,
+        30,
+        300,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectDensity = int(
+        R.string.key_effect_density,
+        "key_effect_density",
+        100,
+        30,
+        200,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    // 按键光效自定义主色：关闭时跟随主题强调色。
+    val keyEffectCustomColorEnabled = switch(
+        R.string.key_effect_custom_color_enabled,
+        "key_effect_custom_color_enabled",
+        false,
+        enableUiOn = { keyEffectEnabled.getValue() && keyEffectStyle.getValue() != KeyEffectStyle.OFF }
+    )
+
+    val keyEffectCustomColor = ManagedPreference.PString(
+        sharedPreferences,
+        "key_effect_custom_color",
+        "", // 启用自定义颜色时，空值表示每次触发随机取色。
+    ).also { preference ->
+        preference.register()
+        object : ManagedPreferenceUi<Preference>(
+            preference.key,
+            enableUiOn = {
+                keyEffectEnabled.getValue() &&
+                    keyEffectStyle.getValue() != KeyEffectStyle.OFF &&
+                    keyEffectCustomColorEnabled.getValue()
+            },
+        ) {
+            override fun createUi(context: Context) = Preference(context).apply {
+                key = preference.key
+                isPersistent = false
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+                setTitle(R.string.key_effect_custom_color)
+            }
+        }.registerUi()
+    }
+
+    /**
+     * 「按键特效」页承载的偏好项：这些项从「键盘样式」页移出，
+     * 同时用于设置搜索跳转时选择正确的 tab。
+     */
+    val effectPagePrefNames: Set<String> = setOf(
+        keyRippleMode.key,
+        keyJellyEnabled.key, keyJellyScale.key, keyJellyDuration.key,
+        keyJellyTilt.key, keyJellyBgSquash.key,
+        keyEffectEnabled.key, keyEffectStyle.key, keyEffectSpeed.key,
+        keyEffectDensity.key, keyEffectCustomColorEnabled.key, keyEffectCustomColor.key,
+    )
 
     init {
         val legacyKey = "key_ripple_effect"

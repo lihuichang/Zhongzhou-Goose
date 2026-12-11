@@ -83,6 +83,8 @@ import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchController
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
+import org.fcitx.fcitx5.android.input.keyboard.KeyEffectStyle
+import org.fcitx.fcitx5.android.input.keyboard.KeyEffectView
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
@@ -114,6 +116,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 import timber.log.Timber
 import org.fcitx.fcitx5.android.utils.windowManager
 import org.mechdancer.dependency.DynamicScope
@@ -1662,6 +1665,10 @@ class InputView(
     private val commonKeyActionListener = CommonKeyActionListener()
     private val windowManager = InputWindowManager()
     private val kawaiiBar = KawaiiBarComponent()
+    /** 「指尖生花」打字特效绘制层，覆盖键盘内容区，不参与触摸。 */
+    private val keyEffects = KeyEffectView(context)
+    private val effectKeyLocation = IntArray(2)
+    private val effectLayerLocation = IntArray(2)
     private val horizontalCandidate = HorizontalCandidateComponent()
     private val keyboardWindow = KeyboardWindow()
     private val symbolPicker = symbolPicker()
@@ -3305,6 +3312,45 @@ class InputView(
 
     val keyboardView: View
 
+    internal fun showKeyEffect(key: KeyView) {
+        if (!key.isAttachedToWindow || !windowManager.view.isShown || !service.canShowTypingEffects()) return
+        val prefs = ThemeManager.prefs
+        val style = prefs.keyEffectStyle.getValue()
+        if (style == KeyEffectStyle.OFF || keyEffects.width == 0 || keyEffects.height == 0) return
+        keyEffects.style = style
+        keyEffects.setSpeed(prefs.keyEffectSpeed.getValue() / 100f)
+        keyEffects.setDensity(prefs.keyEffectDensity.getValue() / 100f)
+        keyEffects.accentColor = typingEffectColor()
+        key.getLocationInWindow(effectKeyLocation)
+        keyEffects.getLocationInWindow(effectLayerLocation)
+        keyEffects.onKeyHit(
+            effectKeyLocation[0] - effectLayerLocation[0] + key.width * 0.5f,
+            effectKeyLocation[1] - effectLayerLocation[1] + key.height * 0.5f,
+            key.width.toFloat(),
+            key.height.toFloat(),
+        )
+    }
+
+    internal fun clearTypingEffects() = keyEffects.clear()
+
+    @Keep
+    private val onTypingEffectPreferenceChange = ManagedPreferenceProvider.OnChangeListener { key ->
+        if (key in ThemeManager.prefs.effectPagePrefNames) clearTypingEffects()
+    }
+
+    private fun typingEffectColor(): Int {
+        val prefs = ThemeManager.prefs
+        val fallback = theme.accentKeyBackgroundColor
+        if (!prefs.keyEffectCustomColorEnabled.getValue()) return fallback
+        val color = prefs.keyEffectCustomColor.getValue().trim()
+        if (color.isEmpty()) return Color.HSVToColor(floatArrayOf(Random.nextFloat() * 360f, 0.55f, 1f))
+        return try {
+            Color.parseColor(color)
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent?): Boolean {
         return super.onTouchEvent(event)
     }
@@ -3396,6 +3442,13 @@ class InputView(
                 startToEndOf(leftPaddingSpace)
                 endToStartOf(rightPaddingSpace)
                 bottomOfParent()
+            })
+            // 特效层与键盘内容区同尺寸，叠在按键之上但不拦截触摸。
+            add(keyEffects, lParams(0, 0) {
+                topToTop = windowManager.view.id
+                bottomToBottom = windowManager.view.id
+                startToStart = windowManager.view.id
+                endToEnd = windowManager.view.id
             })
         }
 
@@ -3505,6 +3558,7 @@ class InputView(
         advancedPrefs.registerOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.registerOnChangeListener(onCandidatePreferenceChangeListener)
         candidatesPrefs.registerOnChangeListener(onCandidatePreferenceChangeListener)
+        ThemeManager.prefs.registerOnChangeListener(onTypingEffectPreferenceChange)
         restoreFloatingAndOneHandState()
         updateFloatingState()
         updateFloatingHandlesVisibility()
@@ -4112,6 +4166,7 @@ class InputView(
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)
         candidatesPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)
+        ThemeManager.prefs.unregisterOnChangeListener(onTypingEffectPreferenceChange)
         ConfigProviders.removeButtonsLayoutListener(onButtonsLayoutChangeListener)
         ConfigProviders.removeIconChangeListener(onIconChangeListener)
         // Components that register on process-scoped singletons must undo that here:

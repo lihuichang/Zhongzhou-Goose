@@ -478,6 +478,11 @@ abstract class BaseKeyboard(
     private lateinit var keyRows: List<ConstraintLayout>
     private var keyboardWaterRippleView: KeyboardWaterRippleView? = null
     private val spreadRippleRequest: (KeyView, Float, Float) -> Unit = { key, _, _ -> requestKeyRipple(key) }
+
+    // reloadLayout() 只在首次创建时跑一次，开关状态改为在触发时实时读偏好。
+    private val keyEffectRequest: (KeyView) -> Unit = { key ->
+        if (ThemeManager.prefs.keyEffectEnabled.getValue()) getService()?.inputView?.showKeyEffect(key)
+    }
     private var cachedWaterRippleColor: Int? = null
     // 波纹中心换算用的窗口坐标缓冲区：按键与波纹层各取一次，避免每次点击分配数组。
     private val keyRippleLocation = IntArray(2)
@@ -1805,6 +1810,8 @@ abstract class BaseKeyboard(
 
     private fun bindWaterRipple(key: KeyView) {
         key.onWaterRippleRequest = if (keyboardWaterRippleView != null) spreadRippleRequest else null
+        // 按键特效与水波纹互不影响：水波纹关掉时打字特效照常工作。
+        key.onKeyEffectRequest = keyEffectRequest
     }
 
     private fun waterRippleRadiusPx(view: View): Float {

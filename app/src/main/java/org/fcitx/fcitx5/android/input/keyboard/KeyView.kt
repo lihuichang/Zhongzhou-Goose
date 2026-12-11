@@ -8,6 +8,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -30,6 +31,7 @@ import androidx.annotation.FloatRange
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.AltLabelSide
@@ -105,11 +107,23 @@ abstract class KeyView(
      */
     private var waterRippleFillColor: Int? = null
 
+    /** 柔性反馈：按键绘制时的果冻形变，关闭时为 null。 */
+    private var jellyEffect: KeyJellyEffect? = null
+
     init {
         val prefs = ThemeManager.prefs
         bordered = prefs.keyBorder.getValue()
         borderStroke = prefs.keyBorderStroke.getValue()
         rippleMode = prefs.keyRippleMode.getValue()
+        if (prefs.keyJellyEnabled.getValue()) {
+            jellyEffect = KeyJellyEffect(
+                view = this,
+                amplitude = prefs.keyJellyScale.getValue() / 100f,
+                durationMs = prefs.keyJellyDuration.getValue().toLong(),
+                maxTiltDeg = prefs.keyJellyTilt.getValue().toFloat(),
+                bgSquash = prefs.keyJellyBgSquash.getValue() / 100f
+            )
+        }
         radius = dp(prefs.keyRadius.getValue().toFloat())
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val hMarginPref =
@@ -151,6 +165,7 @@ abstract class KeyView(
     var layoutMarginRight = 0f
 
     var onWaterRippleRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
+    var onKeyEffectRequest: ((KeyView) -> Unit)? = null
     private val waterRippleOcclusionChangedListeners = LinkedHashSet<() -> Unit>()
     internal var statisticsKeyLabel: String? = null
     internal var onStatisticsPress: ((KeyView) -> Unit)? = null
@@ -525,28 +540,51 @@ abstract class KeyView(
         super.onLayout(changed, left, top, right, bottom)
     }
 
+    private fun superDispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+    }
+
+    /**
+     * 果冻形变只作用于绘制，不改布局、不改触点坐标。
+     */
+    override fun dispatchDraw(canvas: Canvas) {
+        val jelly = jellyEffect
+        if (jelly?.isDeformed != true) superDispatchDraw(canvas)
+        else jelly.transform(canvas, ::superDispatchDraw)
+    }
+
+    private fun startJelly(x: Float, y: Float) {
+        val effect = jellyEffect ?: return
+        if (isEnabled && !AppPrefs.getInstance().advanced.disableAnimation.getValue()) effect.start(x, y)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (isEnabled && !statisticsTouchActive) {
                 statisticsTouchActive = true
                 onStatisticsPress?.invoke(this)
+                onKeyEffectRequest?.invoke(this)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> statisticsTouchActive = false
         }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && rippleMode == KeyRippleMode.Spread) {
-            onWaterRippleRequest?.invoke(this, event.x, event.y)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, event.x, event.y)
+            startJelly(event.x, event.y)
         }
         return super.onTouchEvent(event)
     }
 
     override fun onConfirmedOverlappingTap(x: Float, y: Float) {
+        if (isEnabled) onKeyEffectRequest?.invoke(this)
         onStatisticsPress?.invoke(this)
         if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, x, y)
+        startJelly(x, y)
         super.onConfirmedOverlappingTap(x, y)
     }
 
     override fun onDetachedFromWindow() {
         statisticsTouchActive = false
+        jellyEffect?.cancel()
         super.onDetachedFromWindow()
     }
 

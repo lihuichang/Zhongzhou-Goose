@@ -264,6 +264,18 @@ object SettingsSearchIndex {
         R.string.key_border to "key_border",
         R.string.key_border_stroke to "key_border_stroke",
         R.string.key_ripple_mode to "key_ripple_mode",
+        /* 主题 · 按键特效 tab */
+        R.string.key_jelly_enable to "key_jelly_enabled",
+        R.string.key_jelly_scale to "key_jelly_scale",
+        R.string.key_jelly_duration to "key_jelly_duration",
+        R.string.key_jelly_tilt to "key_jelly_tilt",
+        R.string.key_jelly_bg_squash to "key_jelly_bg_squash",
+        R.string.key_effect_enable to "key_effect_enabled",
+        R.string.key_effect_style to "key_effect_style",
+        R.string.key_effect_speed to "key_effect_speed",
+        R.string.key_effect_density to "key_effect_density",
+        R.string.key_effect_custom_color_enabled to "key_effect_custom_color_enabled",
+        R.string.key_effect_custom_color to "key_effect_custom_color",
         R.string.wide_key_face_icons to "wide_key_face_icons",
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
         R.string.show_key_alt_labels to "show_key_alt_labels",
@@ -562,6 +574,62 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.key_ripple_mode, P_THEME,
             listOf("enable key ripple effect", "spreading ripple", "in-key ripple", "按键内水波纹", "扩散水波纹", "启用按键水波纹特效", "shuibowen", "波纹", "涟漪"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_enable, P_THEME,
+            listOf("typing effect", "key effect", "指尖生花", "打字特效", "按键特效", "特效"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_style, P_THEME,
+            listOf("effect style", "finger flower", "ink wash", "ripple", "heartbeat", "meteor", "random",
+                "特效样式", "指尖生花", "水墨", "涟漪", "心有灵犀", "星轨", "随遇随机"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_speed, P_THEME,
+            listOf("effect speed", "特效速度", "动画速度"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_density, P_THEME,
+            listOf("effect density", "特效密度", "粒子数量"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_custom_color_enabled, P_THEME,
+            listOf("effect color", "custom effect color", "光效颜色", "自定义颜色", "调色盘"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_jelly_enable, P_THEME,
+            listOf("jelly", "flexible feedback", "key deformation", "柔性反馈", "果冻", "按键形变"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_jelly_scale, P_THEME,
+            listOf("jelly amplitude", "柔性幅度", "形变幅度", "果冻幅度"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_jelly_duration, P_THEME,
+            listOf("jelly duration", "柔性时长", "回弹时长"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_jelly_tilt, P_THEME,
+            listOf("jelly tilt", "柔性角度", "倾斜角度"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_jelly_bg_squash, P_THEME,
+            listOf("jelly squash", "背景挤压", "纵向挤压"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_custom_color, P_THEME,
+            listOf("effect color", "key effect color", "光效颜色", "特效颜色", "调色盘"),
             route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(

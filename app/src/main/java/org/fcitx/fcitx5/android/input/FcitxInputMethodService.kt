@@ -19,6 +19,7 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.LruCache
@@ -1553,7 +1554,19 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         applyPendingThemeIfPossible()
     }
 
+    /**
+     * 打字特效只在主线程、输入视图可见、编辑器会话有效且非敏感/非禁用/非 JS 编辑器时产生，
+     * 避免把按键轨迹泄露到密码框等受保护场景。
+     */
+    internal fun canShowTypingEffects(): Boolean =
+        Looper.myLooper() == Looper.getMainLooper() && isInputViewShown && editorSession.isActive &&
+            jsAppInputConnection == null &&
+            capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) == 0UL &&
+            !org.fcitx.fcitx5.android.FcitxApplication.getInstance().isDirectBootMode &&
+            !prefs.advanced.disableAnimation.getValue()
+
     override fun onWindowHidden() {
+        inputView?.clearTypingEffects()
         FcitxDaemon.setKeyboardWindowVisible(false)
         super.onWindowHidden()
     }
@@ -2197,6 +2210,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         inputView?.onEditorInputSessionStarting()
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         jsAppDismiss?.invoke()
         anchorPosition.fill(0f)
@@ -2590,6 +2604,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         stickyModifiers.cancelAll()
@@ -2616,6 +2631,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        inputView?.clearTypingEffects()
         jsAppDismiss?.invoke()
         editorSession.end()
         endEditorWork()
@@ -2674,7 +2690,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     internal var jsAppInputConnection: android.view.inputmethod.InputConnection? = null
         set(value) {
-            if (field !== value) statisticsStore?.endSession()
+            if (field !== value) {
+                statisticsStore?.endSession()
+                inputView?.clearTypingEffects()
+            }
             field = value
         }
     internal var jsAppDismiss: (() -> Unit)? = null
