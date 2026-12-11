@@ -1,15 +1,15 @@
-name: Commit CI
+name: merge CI
 
 on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: '校验通过后发布 Nightly 预发布版（仅限默认分支）'
+        description: '校验通过后发布 Nightly 预发布版（仅限merge分支）'
         type: boolean
         default: false
   push:
     branches:
-      - Zhongzhou-Goose
+      - merge/Zhongzhou-Goose
       - feat/direct-rime-prototype
     paths:
       - '**/**'
@@ -34,9 +34,6 @@ jobs:
       matrix:
         abi:
           - arm64-v8a
-          - armeabi-v7a
-          - x86
-          - x86_64
     env:
       BUILD_ABI: ${{ matrix.abi }}
       SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
@@ -224,7 +221,7 @@ jobs:
           python3 tools/foxy-perf/prepare-release-assets.py \
             --artifacts release-artifacts \
             --output final-release \
-            --expected-abis arm64-v8a,armeabi-v7a,x86,x86_64 \
+            --expected-abis arm64-v8a \
             --expected-commit "$GITHUB_SHA"
           version="$(cat final-release/version.txt)"
           test -n "$version"
