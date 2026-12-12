@@ -14,7 +14,6 @@ import android.view.View
 import kotlin.math.absoluteValue
 import kotlin.math.atan2
 import kotlin.math.exp
-import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -31,10 +30,10 @@ private class JellyCurve(private val amplitude: Float) : android.animation.TimeI
 /**
  * 按键果冻形变。
  *
- * @param amplitude 柔性幅度，0.1–0.8（设置里按百分比 10–80 呈现）
+ * @param amplitude 柔性幅度，0.1–2.0（设置里按百分比 10–200 呈现）
  * @param durationMs 回弹时长
  * @param maxTiltDeg 柔性角度上限，0 表示不倾斜
- * @param bgSquash 背景挤压系数 0–1，越大纵向挤压越明显
+ * @param bgSquash 纵向挤压系数 0–1，越大纵向挤压越明显
  */
 class KeyJellyEffect(
     private val view: View,
@@ -48,7 +47,7 @@ class KeyJellyEffect(
     val isDeformed: Boolean get() = deformation.absoluteValue >= 0.001f
     private var tilt = 0f
     private var animator: ValueAnimator? = null
-    private val curve = JellyCurve(amplitude.coerceIn(0.1f, 0.8f))
+    private val curve = JellyCurve(amplitude.coerceIn(0.1f, 2.0f))
 
     /** 按键按下：根据触点相对键心的方向决定倾斜方向。 */
     fun start(x: Float, y: Float) {
@@ -84,8 +83,9 @@ class KeyJellyEffect(
             drawChildren(canvas)
             return
         }
-        val scaleX = 1f + deformation * 0.5f
-        val scaleY = max(0.5f, 1f - deformation * bgSquash)
+        // 幅度可调到 200%，这里对最终缩放做限幅，避免极端值把内容压成一条线或反向。
+        val scaleX = (1f + deformation * 0.5f).coerceIn(0.2f, 2.5f)
+        val scaleY = (1f - deformation * bgSquash).coerceIn(0.4f, 3f)
         val cx = view.width * 0.5f
         val cy = view.height * 0.5f
         val saved = canvas.save()

@@ -185,7 +185,7 @@
     <string name="key_jelly_scale">柔性幅度</string>
     <string name="key_jelly_duration">柔性时长</string>
     <string name="key_jelly_tilt">柔性角度</string>
-    <string name="key_jelly_bg_squash">背景挤压</string>
+    <string name="key_jelly_bg_squash">纵向挤压</string>
     <string name="key_effect_enable">启用打字特效（指尖生花）</string>
     <string name="key_effect_style">打字特效样式</string>
     <string name="key_effect_speed">特效速度</string>

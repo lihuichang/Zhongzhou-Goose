@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.popup
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.view.ViewOutlineProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
@@ -18,7 +19,6 @@ import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.horizontalLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
-import splitties.views.dsl.core.verticalLayout
 import splitties.views.dsl.core.view
 import splitties.views.gravityCenter
 import splitties.views.gravityEnd
@@ -110,7 +110,7 @@ class LongPressPopupKeyboardUi(
         markFocus(focusedIndex)
     }
 
-    override val root = verticalLayout root@{
+    private val keysLayout = view(::PopupKeysLayout) {
         background = inactiveBackground
         outlineProvider = ViewOutlineProvider.BACKGROUND
         elevation = dp(2f)
@@ -127,7 +127,16 @@ class LongPressPopupKeyboardUi(
                 }
             }, lParams(width = matchParent))
         }
+        // 底边下方画一个指向触发按键的小倒三角，和弹窗同一套绘制与层级，任何一行都可见
+        setCaret(
+            theme.genericActiveBackgroundColor,
+            ctx.dp(POPUP_CARET_WIDTH_DP),
+            ctx.dp(POPUP_CARET_HEIGHT_DP),
+            focusColumn * keyWidth + keyWidth / 2
+        )
     }
+
+    override val root: View = keysLayout
 
     private fun markFocus(index: Int) {
         keyUis.getOrNull(index)?.apply {
@@ -144,7 +153,14 @@ class LongPressPopupKeyboardUi(
     }
 
     override fun onChangeFocus(x: Float, y: Float): Boolean {
-        var newRow = rowCount - (y / keyHeight - 0.2).roundToInt()
+        // 手指进入弹窗范围内时，高亮固定在手指所在行的上一行，避免手指挡住高亮；
+        // 手指移出弹窗（向下回退或越界）时沿用原来的滞回判定。
+        val fingerRow = rowCount - 1 - floor(y / keyHeight).toInt()
+        var newRow = if (fingerRow in 0 until rowCount) {
+            (fingerRow + 1).coerceAtMost(rowCount - 1)
+        } else {
+            rowCount - (y / keyHeight - PopupContainerUi.ROW_SWITCH_BIAS).roundToInt()
+        }
         var newColumn = floor(x / keyWidth).toInt()
         if (newRow < -2 || newRow > rowCount + 1 || newColumn < -2 || newColumn > columnCount + 1) {
             onDismissSelf(this)

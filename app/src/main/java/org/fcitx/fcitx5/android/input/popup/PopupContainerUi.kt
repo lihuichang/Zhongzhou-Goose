@@ -5,8 +5,13 @@
 package org.fcitx.fcitx5.android.input.popup
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.InsetDrawable
 import android.graphics.Rect
 import android.view.View
+import android.widget.LinearLayout
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import splitties.views.dsl.core.Ui
@@ -90,5 +95,60 @@ abstract class PopupContainerUi(
 
     companion object {
         fun limitIndex(i: Int, limit: Int) = if (i < 0) 0 else if (i >= limit) limit - 1 else i
+
+        /**
+         * 向下回退时的行切换偏置：行号按 `round(y / keyHeight - ROW_SWITCH_BIAS)` 决定。
+         * 向上进入新的一行立即切换（见各弹窗键盘的 onChangeFocus）。
+         */
+        const val ROW_SWITCH_BIAS = 0.35f
+    }
+}
+
+/** 弹窗指示三角尺寸（dp）。 */
+internal const val POPUP_CARET_WIDTH_DP = 20
+internal const val POPUP_CARET_HEIGHT_DP = 10
+
+/**
+ * 弹窗键盘的内容容器。除了正常绘制按键行，还会在自身底边下方画一个指向触发按键的
+ * 小倒三角——和弹窗用同一套绘制与层级，不额外挂 View，也不依赖弹窗层坐标。
+ */
+internal class PopupKeysLayout(ctx: Context) : LinearLayout(ctx) {
+
+    private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val caretPath = Path()
+    private var caretWidthPx = 0
+    private var caretHeightPx = 0
+    private var caretCenterX = 0
+
+    init {
+        // 按键行自上而下堆叠（默认是 HORIZONTAL，会导致所有符号挤成一行）
+        orientation = VERTICAL
+    }
+
+    /** @param centerX 三角中心相对容器左边的横向位置（通常取焦点列的中心） */
+    fun setCaret(color: Int, widthPx: Int, heightPx: Int, centerX: Int) {
+        caretPaint.color = color
+        caretWidthPx = widthPx
+        caretHeightPx = heightPx
+        caretCenterX = centerX
+        // View 的绘制会被裁剪到自身边界内，所以三角必须画在容器里面：
+        // 底部留出一行三角的高度，并把弹窗背景内缩，避免背景盖住三角。
+        setPadding(paddingLeft, paddingTop, paddingRight, heightPx)
+        background = background?.let { InsetDrawable(it, 0, 0, 0, heightPx) }
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (caretWidthPx <= 0 || caretHeightPx <= 0) return
+        val bottom = height.toFloat()
+        val top = bottom - caretHeightPx
+        val left = caretCenterX - caretWidthPx / 2f
+        caretPath.reset()
+        caretPath.moveTo(left, top)
+        caretPath.lineTo(left + caretWidthPx, top)
+        caretPath.lineTo(left + caretWidthPx / 2f, bottom)
+        caretPath.close()
+        canvas.drawPath(caretPath, caretPaint)
     }
 }

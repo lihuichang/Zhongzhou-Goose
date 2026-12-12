@@ -63,7 +63,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         "key_jelly_scale",
         50,
         10,
-        80,
+        200,
         "%",
         5,
         enableUiOn = { keyJellyEnabled.getValue() }

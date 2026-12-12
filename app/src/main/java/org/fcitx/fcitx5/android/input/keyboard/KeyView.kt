@@ -45,7 +45,6 @@ import org.fcitx.fcitx5.android.utils.unset
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.centerHorizontally
 import splitties.views.dsl.constraintlayout.centerInParent
-import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.parentId
 import splitties.views.dsl.core.add
@@ -63,6 +62,16 @@ import kotlin.math.roundToInt
 
 interface SwipeHintAwareKeyView {
     fun shouldTriggerAltBySwipe(totalY: Int, fallback: SwipeSymbolDirection): Boolean
+}
+
+/**
+ * [KeyView] 的键面容器。除了正常绘制背景/前景，额外暴露只绘制子内容的入口，
+ * 供果冻形变时把「静态键帽」和「形变内容」拆开画。
+ */
+internal class KeyAppearanceLayout(ctx: Context) : ConstraintLayout(ctx) {
+    fun drawContentOnly(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+    }
 }
 
 abstract class KeyView(
@@ -185,7 +194,7 @@ abstract class KeyView(
      * `AppearanceView` in the inner [ConstraintLayout], it can be smaller than its parent,
      * and holds the [bounds] for popup.
      */
-    protected val appearanceView = constraintLayout {
+    protected val appearanceView: ConstraintLayout = view(::KeyAppearanceLayout) {
         // sync any state from parent
         isDuplicateParentStateEnabled = true
     }
@@ -546,11 +555,49 @@ abstract class KeyView(
 
     /**
      * 果冻形变只作用于绘制，不改布局、不改触点坐标。
+     *
+     * 只形变键面内容，键帽背景与按压高亮始终按原样静态绘制：形变一旦让键帽缩进
+     * 自己的格子，就必然露出下层（键盘底色、按静态布局裁出的模糊遮罩块、背景图），
+     * 而用同色填充在按压高亮、水波纹、半透明键帽和图片背景主题下都会露馅。
      */
     override fun dispatchDraw(canvas: Canvas) {
         val jelly = jellyEffect
-        if (jelly?.isDeformed != true) superDispatchDraw(canvas)
-        else jelly.transform(canvas, ::superDispatchDraw)
+        if (jelly?.isDeformed != true) {
+            superDispatchDraw(canvas)
+            return
+        }
+        drawStaticKeyFace(canvas)
+        jelly.transform(canvas, ::drawAppearanceContent)
+    }
+
+    /** 按原样绘制键帽背景与前景（按压高亮/Ripple），不参与果冻形变。 */
+    private fun drawStaticKeyFace(canvas: Canvas) {
+        val alpha = (appearanceView.alpha * 255).toInt()
+        if (alpha <= 0) return
+        val saved = if (alpha < 255) {
+            canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alpha)
+        } else {
+            canvas.save()
+        }
+        try {
+            canvas.translate(appearanceView.left.toFloat(), appearanceView.top.toFloat())
+            appearanceView.background?.draw(canvas)
+            appearanceView.onDrawForeground(canvas)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    /** 只绘制键面内容（文字/图标/副标签），供 [KeyJellyEffect.transform] 包裹。 */
+    private fun drawAppearanceContent(canvas: Canvas) {
+        val saved = canvas.save()
+        try {
+            canvas.translate(appearanceView.left.toFloat(), appearanceView.top.toFloat())
+            canvas.clipRect(0, 0, appearanceView.width, appearanceView.height)
+            (appearanceView as KeyAppearanceLayout).drawContentOnly(canvas)
+        } finally {
+            canvas.restoreToCount(saved)
+        }
     }
 
     private fun startJelly(x: Float, y: Float) {

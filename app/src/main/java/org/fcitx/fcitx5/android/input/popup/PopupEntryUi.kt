@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.popup
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
+import android.view.View
 import android.view.ViewOutlineProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
@@ -52,11 +53,14 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, keyHeight: Int, radi
         textView.setFontTypeFace("popup_key_font")
     }
 
+    /** 有字符预览时的圆角预览框底色；空预览（符号弹窗）状态下不画。 */
+    private val previewBackground = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(theme.backgroundColor)
+    }
+
     override val root = constraintLayout {
-        background = GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(theme.backgroundColor)
-        }
+        background = previewBackground
         outlineProvider = ViewOutlineProvider.BACKGROUND
         elevation = dp(2f)
         add(textView, lParams(matchParent, keyHeight) {
@@ -68,5 +72,11 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, keyHeight: Int, radi
     fun setText(text: String) {
         refreshConfiguredFontIfNeeded()
         textView.setTextInFixedBounds(text)
+        // 显示符号弹窗时预览文字会被清空，这时不能留下一条 38dp×116dp 的空竖条
+        // （看起来像从键底顶到弹窗的指示条）：整块预览都隐藏，指示交给
+        // [PopupComponent] 画在弹窗底边的小倒三角。
+        val empty = text.isEmpty()
+        root.background = if (empty) null else previewBackground
+        textView.visibility = if (empty) View.INVISIBLE else View.VISIBLE
     }
 }

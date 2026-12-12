@@ -2,6 +2,8 @@
 package org.fcitx.fcitx5.android.input.popup
 
 import android.graphics.Rect
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.core.view.descendants
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -25,11 +27,16 @@ class PopupKeyboardCapacityTest {
             val popup = PopupKeyboardUi(RuntimeEnvironment.getApplication(), ThemeManager.DefaultTheme,
                 Rect(0, 0, 1080, 800), Rect(400, 500, 450, 550), radius = 0f,
                 keyWidth = 50, keyHeight = 50, popupHeight = 50, keys = values, labels = values)
-            val rendered = popup.root.descendants.filterIsInstance<AutoScaleTextView>()
+            val rendered = (popup.root as ViewGroup).descendants
+                .filterIsInstance<AutoScaleTextView>()
                 .map { it.text.toString() }.toSet()
             assertEquals("Rendered keys for count=$count", values.toSet(), rendered)
             val rows = ceil(count / 5f).toInt()
             val columns = ceil(count.toFloat() / rows).toInt()
+            // 弹窗必须按行纵向堆叠，否则所有符号会挤成一行
+            val rowsLayout = popup.root as LinearLayout
+            assertEquals("Orientation for count=$count", LinearLayout.VERTICAL, rowsLayout.orientation)
+            assertEquals("Row count for count=$count", rows, rowsLayout.childCount)
             val reachable = mutableSetOf<String>()
             for (row in 0 until rows) for (column in 0 until columns) {
                 popup.onChangeFocus((column + .5f) * 50, (rows - row + .2f) * 50)
