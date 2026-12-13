@@ -40,10 +40,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
         val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
-        // 加密短语库：列表排序方式与「密码框内显示加密短语」开关，只由 PasswordVaultActivity 使用。
+        // 加密短语库：列表排序方式与「密码框内显示加密短语」和「修改认证类型回显密码」开关，只由 PasswordVaultActivity 使用。
         val passwordVaultSortByAlias = bool("password_vault_sort_by_alias", false)
         val passwordVaultShowInPasswordFields =
             bool("password_vault_show_in_password_fields", false)
+        val passwordVaultShowIncludeEncryptFields =
+            bool("password_vault_show_include_encrypt_fields", false)
+        val passwordVaultShowOnModifiedTypeFields =
+            bool("password_vault_show_password_on_modified_type", false)
         val verboseLog = bool("verbose_log", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)

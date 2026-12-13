@@ -9,6 +9,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
+import android.view.SubMenu
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -133,7 +134,16 @@ class PasswordVaultActivity : SettingsUiActivity() {
             isCheckable = true
             isChecked = sortByAlias
         }
-        menu.add(0, MENU_SHOW_IN_PASSWORD, 5, R.string.password_vault_show_in_password_fields).apply {
+        val options: SubMenu = menu.addSubMenu(0, MENU_OPTIONS, 5, R.string.password_vault_options)
+        options.add(0, MENU_SHOW_PASSWORD_ON_MODIFIED_TYPE, 0, R.string.password_vault_show_password_on_modified_type).apply {
+            isCheckable = true
+            isChecked = prefs.passwordVaultShowOnModifiedTypeFields.getValue()
+        }
+        options.add(0, MENU_SHOW_PASSWORD_INCLUDE_ENCRYPT, 1, R.string.password_vault_show_password_include_encrypt).apply {
+            isCheckable = true
+            isChecked = prefs.passwordVaultShowIncludeEncryptFields.getValue()
+        }
+        options.add(0, MENU_SHOW_IN_PASSWORD, 2, R.string.password_vault_show_in_password_fields).apply {
             isCheckable = true
             isChecked = prefs.passwordVaultShowInPasswordFields.getValue()
         }
@@ -171,11 +181,28 @@ class PasswordVaultActivity : SettingsUiActivity() {
             render()
             true
         }
+        
+        MENU_SHOW_PASSWORD_ON_MODIFIED_TYPE -> {
+            val enabled = !prefs.passwordVaultShowOnModifiedTypeFields.getValue()
+            prefs.passwordVaultShowOnModifiedTypeFields.setValue(enabled)
+            item.isChecked = enabled
+            item.subMenu?.close()
+            true
+        }
+        
+        MENU_SHOW_PASSWORD_INCLUDE_ENCRYPT -> {
+            val enabled = !prefs.passwordVaultShowIncludeEncryptFields.getValue()
+            prefs.passwordVaultShowIncludeEncryptFields.setValue(enabled)
+            item.isChecked = enabled
+            item.subMenu?.close()
+            true
+        }
 
         MENU_SHOW_IN_PASSWORD -> {
             val enabled = !prefs.passwordVaultShowInPasswordFields.getValue()
             prefs.passwordVaultShowInPasswordFields.setValue(enabled)
             item.isChecked = enabled
+            item.subMenu?.close()
             true
         }
 
@@ -219,8 +246,8 @@ class PasswordVaultActivity : SettingsUiActivity() {
 
     private fun entryRow(index: Int, entry: PasswordEntry): View {
         val summary = if (entry.authMode == AuthMode.NONE) {
-            // 不加密条目直接展示内容，而非备注。
-            entry.plaintext.orEmpty()
+            // 不加密条目备注为空时直接展示内容。
+            entry.note.ifEmpty { entry.plaintext.orEmpty() }
         } else {
             // 加密条目备注为空时用四个星号占位。
             entry.note.ifEmpty { "****" }
@@ -229,7 +256,7 @@ class PasswordVaultActivity : SettingsUiActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(6), dp(4), dp(6))
-            // 序号只用于条目多时对照翻页，不参与匹配或存储；字号与图标一致。
+            // 序号只用于条目多时对照翻页，不参与匹配或存储；
             addView(MaterialTextView(this@PasswordVaultActivity).apply {
                 text = "${index + 1}."
                 textSize = 20f
@@ -647,8 +674,12 @@ class PasswordVaultActivity : SettingsUiActivity() {
         const val MENU_SORT = MENU_ADD + 4
         const val MENU_SORT_ADDED = MENU_ADD + 5
         const val MENU_SORT_ALIAS = MENU_ADD + 6
-        const val MENU_SHOW_IN_PASSWORD = MENU_ADD + 7
-        const val MENU_CLEAR_ALL = MENU_ADD + 8
+        const val MENU_OPTIONS = MENU_ADD + 7
+        const val MENU_SHOW_PASSWORD_ON_MODIFIED_TYPE = MENU_ADD + 8
+        const val MENU_SHOW_PASSWORD_INCLUDE_ENCRYPT = MENU_ADD + 9
+        const val MENU_SHOW_IN_PASSWORD = MENU_ADD + 10
+        const val MENU_CLEAR_ALL = MENU_ADD + 11
         const val EXPORT_FILE_NAME = "password-vault.enc"
     }
 }
+

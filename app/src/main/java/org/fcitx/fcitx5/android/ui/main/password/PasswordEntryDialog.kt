@@ -2,6 +2,8 @@
 package org.fcitx.fcitx5.android.ui.main.password
 
 import android.app.Dialog
+import android.content.Context
+import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
@@ -10,7 +12,9 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
@@ -24,14 +28,21 @@ import org.fcitx.fcitx5.android.data.password.AuthMode
 import org.fcitx.fcitx5.android.data.password.PasswordCryptoException
 import org.fcitx.fcitx5.android.data.password.PasswordEntry
 import org.fcitx.fcitx5.android.data.password.PasswordRepository
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.password.PasswordBiometricBridge
 import org.fcitx.fcitx5.android.utils.settingsColor
 
 /**
  * 条目编辑小窗：新建与编辑共用，支持三种认证模式。
  *
- * 加密条目不会解密回显；编辑时内容留空表示保留原密文，输入新内容则重新加密。
+ * 加密条目未切换认证模式时不会解密回显；编辑时内容留空表示保留原密文，输入新内容则重新加密。
+ * 切换认证模式后可选解密回显，新模式下保存时内容不得为空，切回原模式内容允许为空。
  * 保存「生物认证」条目时，如密钥 B 已超出 60 秒认证窗口，会先弹一次 BiometricPrompt。
+ *
+ * 安全注意事项：
+ * - 内容输入框关闭 autofill / 保存实例，避免明文进入系统 autofill 缓存。
+ * - 对话框关闭时清空内容框，缩短明文在 Editable 中的驻留窗口。
+ * - 协程内不再使用 requireActivity()/requireContext()，避免 Fragment 已销毁时抛异常导致标志位卡死。
  */
 class PasswordEntryDialog : DialogFragment() {
 
@@ -45,11 +56,31 @@ class PasswordEntryDialog : DialogFragment() {
     private lateinit var modeGroup: RadioGroup
     private lateinit var modeDescription: MaterialTextView
 
+    /** 「修切换认证类型回显密码」开关 */
+    private val showPassword = AppPrefs.getInstance().internal.passwordVaultShowOnModifiedTypeFields.getValue()
+    /** 「回显密码包含加密类型」开关 */
+    private val showEncrypt = AppPrefs.getInstance().internal.passwordVaultShowIncludeEncryptFields.getValue()
+    /** 当前已确认的模式（初始为条目模式，切换成功后更新，失败不变）。 */
+    private var confirmedMode: AuthMode = AuthMode.NONE
+    /** 抑制程序化恢复选中项触发的监听回调。 */
+    private var suppressModeCallback = false
+    /** 切换处理中，防止并发切换。 */
+    private var switching = false
+
+    /** 安全获取宿主 Activity；Fragment 未附加时返回 null。 */
+    private val safeActivity: FragmentActivity?
+        get() = if (isAdded) activity else null
+
+    /** 安全获取 Context；Fragment 未附加时返回 null。 */
+    private val safeContext: Context?
+        get() = if (isAdded) context else null
+
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val context = requireContext()
         target = arguments?.getString(ARG_ENTRY_ID)
             ?.let { id -> repository.entries.value.firstOrNull { it.id == id } }
         val entry = target
+        confirmedMode = entry?.authMode ?: AuthMode.NONE
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -65,6 +96,7 @@ class PasswordEntryDialog : DialogFragment() {
             setText(entry?.alias.orEmpty())
             setSelection(text?.length ?: 0)
         }
+        aliasField.doAfterTextChanged { aliasLayout.error = null }
         aliasLayout.addView(aliasField, LinearLayout.LayoutParams(-1, -2))
         container.addView(aliasLayout, LinearLayout.LayoutParams(-1, -2))
 
@@ -103,18 +135,33 @@ class PasswordEntryDialog : DialogFragment() {
 
         contentLayout = TextInputLayout(context)
         contentField = TextInputEditText(context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            // 默认多行文本；renderMode 会按认证模式再次调整（NONE 允许 CAP_SENTENCES，
+            // 加密模式使用 PASSWORD variation，避免输入法自动大写破坏密文）。
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
+            // 关闭 autofill / 实例保存，避免明文进入系统缓存。
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            isSaveEnabled = false
         }
+        contentField.doAfterTextChanged { contentLayout.error = null }
         contentLayout.addView(contentField, LinearLayout.LayoutParams(-1, -2))
         container.addView(contentLayout, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
-        modeGroup.setOnCheckedChangeListener { _, _ -> applyMode(selectedMode()) }
+        modeGroup.setOnCheckedChangeListener { _, checkedId ->
+            val targetMode = modeOf(checkedId)
+            handleModeSwitch(targetMode, confirmedMode)
+        }
+        // 初始化选中项：程序化设置需抑制回调，避免触发切换解密。
+        suppressModeCallback = true
         if (modeGroup.checkedRadioButtonId == View.NO_ID) {
             (modeGroup.getChildAt(0) as RadioButton).isChecked = true
         }
-        applyMode(selectedMode())
+        suppressModeCallback = false
+        // 初始只渲染：NONE 条目回填明文，加密条目留空。
+        if (entry != null && entry.authMode == AuthMode.NONE) {
+            contentField.setText(entry.plaintext.orEmpty())
+        }
+        renderMode(selectedMode())
 
         return MaterialAlertDialogBuilder(context)
             .setTitle(if (entry == null) R.string.password_vault_add else R.string.password_vault_edit)
@@ -133,38 +180,60 @@ class PasswordEntryDialog : DialogFragment() {
             }
     }
 
+    /** 对话框关闭时清空内容框，缩短明文驻留窗口（String/Editable 不可擦除，只能缩短窗口）。 */
+    override fun onDismiss(dialog: DialogInterface) {
+        if (::contentField.isInitialized) {
+            contentField.text?.clear()
+        }
+        super.onDismiss(dialog)
+    }
+
     private fun addAuthMode(group: RadioGroup, mode: AuthMode, label: Int, enabled: Boolean) {
         val checked = target?.authMode?.let { it == mode } ?: (mode == AuthMode.NONE)
         group.addView(RadioButton(requireContext()).apply {
             id = MODE_ID_BASE + mode.ordinal
+            tag = mode
             setText(label)
             isEnabled = enabled
             isChecked = checked && enabled
         }, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun selectedMode(): AuthMode = when (modeGroup.checkedRadioButtonId) {
+    private fun modeOf(checkedId: Int): AuthMode = when (checkedId) {
         MODE_ID_BASE + AuthMode.KEY_ONLY.ordinal -> AuthMode.KEY_ONLY
         MODE_ID_BASE + AuthMode.BIOMETRIC.ordinal -> AuthMode.BIOMETRIC
         else -> AuthMode.NONE
     }
 
+    private fun selectedMode(): AuthMode = modeOf(modeGroup.checkedRadioButtonId)
+
     /**
-     * 根据认证模式切换内容输入区的提示。
-     *
-     * 加密条目不解密回显：编辑时留空 = 保留原密文；输入新内容 = 重新加密。
+     * 纯 UI 渲染：只根据模式更新提示、helper 与回填显示，不做解密/指纹。
+     * 初始化与切换成功后都调用这里。
      */
-    private fun applyMode(mode: AuthMode) {
+    private fun renderMode(mode: AuthMode) {
         contentLayout.error = null
+        // 按模式调整 inputType：加密内容禁止输入法自动大写/联想。
+        contentField.inputType = when (mode) {
+            AuthMode.NONE -> InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+
+            AuthMode.KEY_ONLY, AuthMode.BIOMETRIC -> if (showEncrypt) InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES else InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        // 重设 inputType 会重置光标，恢复选中位置。
+        contentField.setSelection(contentField.text?.length ?: 0)
+
         val editingEncrypted = target != null && target?.authMode != AuthMode.NONE
         when (mode) {
             AuthMode.NONE -> {
                 modeDescription.setText(R.string.password_vault_auth_none_desc)
                 contentLayout.hint = getString(R.string.password_vault_content)
-                contentLayout.helperText = getString(R.string.password_vault_content_hint)
-                if (contentField.text.isNullOrEmpty() && target?.authMode == AuthMode.NONE) {
-                    contentField.setText(target?.plaintext.orEmpty())
-                }
+                contentLayout.helperText = if (target == null) getString(R.string.password_vault_content_hint) else getString(R.string.password_vault_content_none_hint)
             }
 
             AuthMode.KEY_ONLY, AuthMode.BIOMETRIC -> {
@@ -184,7 +253,7 @@ class PasswordEntryDialog : DialogFragment() {
                 }
                 contentLayout.hint = getString(R.string.password_vault_content)
                 contentLayout.helperText = getString(
-                    if (editingEncrypted) {
+                    if (editingEncrypted && contentField.text.isNullOrEmpty()) {
                         R.string.password_vault_content_hint_encrypted_keep
                     } else {
                         R.string.password_vault_content_hint_encrypted_new
@@ -192,6 +261,91 @@ class PasswordEntryDialog : DialogFragment() {
                 )
             }
         }
+    }
+
+    /**
+     * 用户切换认证模式。
+     *
+     * 内容区为空且条目为加密条目时，按切换前模式决定解密方式：
+     * 从 BIOMETRIC 切出先指纹再解密，从 KEY_ONLY 切出静默解密。
+     * 失败 toast 并恢复原选中项，内容区不动；成功回填并更新 [confirmedMode]。
+     * NONE 条目明文已在框里，内容区已有明文时也只需更新提示。
+     */
+    private fun handleModeSwitch(targetMode: AuthMode, previousMode: AuthMode) {
+        if (suppressModeCallback) return
+        if (targetMode == previousMode) return
+        if (switching) {
+            restoreMode(previousMode)
+            return
+        }
+        val entry = target
+        if (entry == null || entry.authMode == AuthMode.NONE ||
+            !contentField.text.isNullOrEmpty()
+        ) {
+            confirmedMode = targetMode
+            renderMode(targetMode)
+            return
+        }
+        switching = true
+        lifecycleScope.launch {
+            try {
+                val activity = safeActivity ?: run {
+                    restoreMode(previousMode)
+                    return@launch
+                }
+                val ctx = safeContext ?: run {
+                    restoreMode(previousMode)
+                    return@launch
+                }
+                val needsAuth = withContext(Dispatchers.IO) { needsBiometricAuthentication() }
+                if (needsAuth && previousMode == AuthMode.BIOMETRIC && entry.authMode == AuthMode.BIOMETRIC) {
+                    val ok = PasswordBiometricBridge.authenticate(
+                        activity,
+                        getString(R.string.password_vault_biometric_title),
+                        getString(R.string.password_vault_biometric_subtitle, entry.alias)
+                    )
+                    if (!ok) {
+                        toastOn(ctx, R.string.password_vault_biometric_cancelled)
+                        restoreMode(previousMode)
+                        return@launch
+                    }
+                }
+                if (showPassword) {
+                    // decryptBytes 返回 ByteArray，由这里转为 String（String 不可擦除，只能缩短窗口）。
+                    val plaintext = withContext(Dispatchers.IO) {
+                        val bytes = repository.decryptBytes(entry)
+                        try {
+                            String(bytes, Charsets.UTF_8)
+                        } finally {
+                            bytes.fill(0)
+                        }
+                    }
+                    contentField.setText(plaintext)
+                }
+                confirmedMode = targetMode
+                renderMode(targetMode)
+            } catch (e: PasswordCryptoException) {
+                safeContext?.let { toastOn(it, e.messageRes()) } ?: run {
+                    Toast.makeText(requireContext(), e.messageRes(), Toast.LENGTH_SHORT).show()
+                }
+                restoreMode(previousMode)
+            } catch (_: IllegalStateException) {
+                // Fragment 已销毁，静默退出；finally 会复位 switching。
+            } catch (_: Exception) {
+                safeContext?.let { Toast.makeText(it, R.string.password_vault_save_failed, Toast.LENGTH_SHORT).show() }
+                restoreMode(previousMode)
+            } finally {
+                switching = false
+            }
+        }
+    }
+
+    /** 恢复选中项到 [mode]（抑制回调），内容区保持不动。 */
+    private fun restoreMode(mode: AuthMode) {
+        suppressModeCallback = true
+        modeGroup.check(MODE_ID_BASE + mode.ordinal)
+        suppressModeCallback = false
+        renderMode(mode)
     }
 
     private var saving = false
@@ -208,18 +362,8 @@ class PasswordEntryDialog : DialogFragment() {
         val content = contentField.text?.toString().orEmpty()
         val entry = target
         if (entry == null && content.isEmpty()) {
-            // 新建条目（含加密条目）内容不能为空。
+            // 新建条目，内容不能为空。
             contentLayout.error = getString(R.string.password_vault_content_required)
-            return
-        }
-        if (mode == AuthMode.NONE && content.isEmpty()) {
-            // 不加密条目直接展示/上屏明文，内容不能为空。
-            contentLayout.error = getString(R.string.password_vault_content_required)
-            return
-        }
-        if (entry != null && entry.authMode != mode && content.isEmpty()) {
-            // 切换认证模式时必须重新输入内容：加密条目不能解密回显，留空会静默清空原内容。
-            contentLayout.error = getString(R.string.password_vault_content_required_for_mode)
             return
         }
         // 保存期间禁用确认按钮，避免连点产生并发写盘。
@@ -228,18 +372,19 @@ class PasswordEntryDialog : DialogFragment() {
         alert?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
         lifecycleScope.launch {
             try {
+                val activity = safeActivity ?: return@launch
+                val ctx = safeContext ?: return@launch
                 // Keystore 加密与库文件写入都放到后台线程，避免阻塞界面。
                 val needsAuth = mode == AuthMode.BIOMETRIC &&
                     withContext(Dispatchers.IO) { needsBiometricAuthentication() }
                 if (needsAuth) {
-                    val activity = requireActivity()
                     val ok = PasswordBiometricBridge.authenticate(
                         activity,
                         getString(R.string.password_vault_biometric_title),
                         getString(R.string.password_vault_biometric_subtitle, alias)
                     )
                     if (!ok) {
-                        toast(R.string.password_vault_biometric_cancelled)
+                        toastOn(ctx, R.string.password_vault_biometric_cancelled)
                         return@launch
                     }
                 }
@@ -256,7 +401,11 @@ class PasswordEntryDialog : DialogFragment() {
                     aliasLayout.error = getString(R.string.password_vault_save_failed)
                 }
             } catch (e: PasswordCryptoException) {
-                toast(e.messageRes())
+                safeContext?.let { toastOn(it, e.messageRes()) }
+            } catch (_: IllegalStateException) {
+                // Fragment 已销毁，静默退出；finally 复位按钮状态。
+            } catch (_: Exception) {
+                safeContext?.let { Toast.makeText(it, R.string.password_vault_save_failed, Toast.LENGTH_SHORT).show() }
             } finally {
                 // 保存失败或取消认证时恢复按钮；成功后对话框已关闭，无需恢复。
                 if (alert?.isShowing == true) {
@@ -278,6 +427,10 @@ class PasswordEntryDialog : DialogFragment() {
         Toast.makeText(requireContext(), resId, Toast.LENGTH_SHORT).show()
     }
 
+    private fun toastOn(context: Context, resId: Int) {
+        Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+    }
+
     private fun confirmDelete(entry: PasswordEntry) {
         val context = requireContext()
         MaterialAlertDialogBuilder(context)
@@ -285,15 +438,32 @@ class PasswordEntryDialog : DialogFragment() {
             .setMessage(getString(R.string.password_vault_delete_confirm, entry.alias))
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                // 删除期间禁用保存，避免与保存并发写盘。
+                saving = true
+                dialog?.let { d ->
+                    (d as? AlertDialog)?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
+                }
                 lifecycleScope.launch {
-                    val deleted = withContext(Dispatchers.IO) { repository.delete(entry.id) }
-                    if (deleted) {
-                        dialog?.dismiss()
-                    } else {
-                        MaterialAlertDialogBuilder(context)
-                            .setMessage(R.string.password_vault_save_failed)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show()
+                    try {
+                        val deleted = withContext(Dispatchers.IO) { repository.delete(entry.id) }
+                        if (deleted) {
+                            dialog?.dismiss()
+                        } else {
+                            safeContext?.let { ctx ->
+                                MaterialAlertDialogBuilder(ctx)
+                                    .setMessage(R.string.password_vault_save_failed)
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .show()
+                            }
+                        }
+                    } catch (_: IllegalStateException) {
+                        // Fragment 已销毁，静默退出。
+                    } finally {
+                        if (dialog?.isShowing == true) {
+                            saving = false
+                            (dialog as? AlertDialog)
+                                ?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
+                        }
                     }
                 }
             }

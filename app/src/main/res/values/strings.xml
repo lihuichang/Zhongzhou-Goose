@@ -1469,6 +1469,8 @@
     <string name="password_vault_pin">置顶</string>
     <string name="password_vault_unpin">取消置顶</string>
     <string name="password_vault_show_in_password_fields">密码框内显示加密短语</string>
+    <string name="password_vault_show_password_on_modified_type">切换认证类型回显密码</string>
+    <string name="password_vault_show_password_include_encrypt">回显密码包含加密类型</string>
     <string name="password_vault_clear_all">清空全部</string>
     <string name="password_vault_clear_empty">库是空的，没有可清空的条目</string>
     <string name="password_vault_clear_confirm">确定清空全部 %1$d 条条目吗？此操作不可撤销，建议先导出备份。</string>
@@ -1485,14 +1487,15 @@
     <string name="password_vault_auth_biometric">生物认证</string>
     <string name="password_vault_auth_none_desc">不加密：以明文保存，触发时直接上屏，适合普通快捷短语。</string>
     <string name="password_vault_auth_key_only_desc">密钥认证：用本机 Keystore 密钥加密，触发时静默解密；本次输入会话内只解密一次。</string>
-    <string name="password_vault_auth_biometric_desc">生物认证：每次触发都要先通过指纹或面容验证；换生物特征后密文会失效，需提前导出备份。</string>
+    <string name="password_vault_auth_biometric_desc">生物认证：每次触发都要先通过指纹或面容验证；换生物特征后密文会失效，必需提前导出备份。</string>
     <string name="password_vault_biometric_unavailable">当前设备未设置可用的生物识别，暂时无法使用生物认证。</string>
     <string name="password_vault_content">内容</string>
     <string name="password_vault_content_hint">触发时上屏的文本</string>
+    <string name="password_vault_content_none_hint">留空则保留原内容；输入新内容将重新设置</string>
     <string name="password_vault_content_hint_encrypted_new">保存后只存密文，不会在编辑页回显</string>
     <string name="password_vault_content_hint_encrypted_keep">留空则保留原内容；输入新内容将重新加密</string>
     <string name="password_vault_content_required">内容不能为空</string>
-    <string name="password_vault_content_required_for_mode">切换认证模式时请重新输入内容</string>
+    <string name="password_vault_content_required_for_mode">切换认证模式后，内容不能为空</string>
     <string name="password_vault_biometric_title">验证身份</string>
     <string name="password_vault_biometric_subtitle">验证后可使用「%1$s」</string>
     <string name="password_vault_biometric_required">请先完成生物认证</string>
@@ -1520,5 +1523,6 @@
     <string name="password_vault_master_password_warning">主密码只用于加密此外层文件。强度越弱保护越差；忘记主密码将无法恢复备份。</string>
     <string name="password_vault_export_biometric_subtitle">导出前先解除本机密钥保护</string>
     <string name="password_vault_about">说明</string>
-    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于条目较多时对照翻页；不加密条目直接显示内容，密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n顶部搜索框可按别名或备注过滤；菜单里可以切换排序方式、置顶常用条目和清空全部。密码框与敏感输入框默认不显示 chip，打开「密码框内显示加密短语」后只显示密钥认证与生物认证条目。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；原 Keystore 密文不能跨设备使用。\n\n为确保备份安全，建议主密码长度 16 位及以上，包含大小写字母、数字、符号等所有组合！</string>
+    <string name="password_vault_about_message">加密短语用于保存密码与常用文本。输入别名后，键盘上方会出现备注 chip，点按即可上屏，触发内容不进入 Rime 的输入历史与统计。\n\n列表每行依次是：序号、模式图标、别名、备注。序号只用于滚动时对照，不绑定；不加密条目优先显示备注，次选内容；密钥认证与生物认证条目显示备注，没有备注时显示 ****。\n\n顶部搜索框可按别名或备注过滤；菜单里可以切换排序方式、置顶常用条目和清空全部；编辑时默认不解密显示，打开「切换认证类型回显密码」后将在切换到不加密类型后显示 chip（不推荐）；密码框与敏感输入框默认不显示 chip，打开「密码框内显示加密短语」后只显示密钥认证与生物认证条目。\n\n不加密条目以明文保存在应用私有目录，且不参与系统备份。密钥认证条目用本机 Keystore 密钥加密；生物认证条目每次触发都需要指纹或面容验证。\n\n导出会先用本机密钥解密，再用主密码加密成可移植备份；本机密钥不可导出，卸载 app 后将丢失所有密钥、条目，更换生物特征后指纹条目将因密钥失效而不可解密。\n\n需时常备份。为确保备份安全，建议主密码长度 16 位及以上，包含大小写字母、数字、符号等所有组合！</string>
+    <string name="password_vault_options">选项</string>
 </resources>
