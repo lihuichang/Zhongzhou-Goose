@@ -48,9 +48,9 @@ val Project.buildVersionName
         // Auto version: <base>-<total commits reachable from HEAD>-<10-char hash>.
         // The -release/-debug suffix is appended per build type by the app convention plugin.
         val commitCount = runCmd("git rev-list --count HEAD")
-        val commitHash = runCmd("git rev-parse --short=10 HEAD")
+        val commitHash = runCmd("git rev-parse --short=8 HEAD")
         if (commitCount.isNotEmpty() && commitHash.isNotEmpty()) {
-            "${Versions.baseVersionName}-$commitCount-$commitHash"
+            "${Versions.baseVersionName}-$commitCount-g$commitHash"
         } else {
             Versions.baseVersionName
         }
